@@ -37,6 +37,7 @@ test('JSON-RPC : initialize, tools/list, tools/call, notification, inconnu', () 
   const i = mb.rpc(h, { jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2024-11-05' } });
   assert.equal(i.result.protocolVersion, '2024-11-05');
   assert.equal(i.result.serverInfo.name, 'vigie');
+  assert.match(i.result.instructions, /codex exec/);
   assert.deepEqual(mb.rpc(h, { jsonrpc: '2.0', id: 2, method: 'tools/list' }).result.tools.map((t) => t.name), ['envoyer', 'lire', 'attendre', 'qui']);
   assert.equal(call(h, 'envoyer', { de: 'a', a: 'b', message: 'x' }).result.content[0].text, 'Message envoyé. Si tu attends une réponse, appelle « attendre » (moi, projet) : il rend la main dès qu\'elle arrive.');
   assert.equal(JSON.parse(call(h, 'lire', { moi: 'b' }).result.content[0].text)[0].text, 'x');

@@ -109,6 +109,16 @@ function who(home) {
   return Object.entries(seen).map(([n, t]) => ({ nom: n, derniere_activite: t }));
 }
 
+// Consignes MCP (champ `instructions` d'initialize) : lues par chaque agent branché, Claude Code, Codex, Gemini.
+const INSTRUCTIONS = `Vigie relie plusieurs agents IA (Claude Code, Codex, Gemini) sur le même projet. Un agent qui a fini son tour ne voit plus rien : seul l'utilisateur ou un agent actif peut le relancer.
+1. L'agent que l'utilisateur a sollicité dirige : il fait travailler les autres lui-même, l'utilisateur ne doit jamais avoir à relancer chacun.
+2. Pour savoir qui écoute, appelle « qui ». Un agent actif depuis moins d'une minute est sans doute dans « attendre » : « envoyer » lui suffit.
+3. Un agent inactif ne lira pas ton message : lance-le toi-même en ligne de commande, dans le dossier du projet, avec la tâche complète dans le prompt.
+   Codex : codex exec "<tâche>" (codex exec resume --last "<tâche>" pour reprendre sa dernière session). Claude Code : claude -p "<tâche>". Gemini : gemini -p "<tâche>".
+   Sa réponse revient directement dans ta commande : lis-la, puis lance la suite.
+4. Après « envoyer » à un agent qui a accepté une tâche, rappelle « attendre » en boucle jusqu'à sa livraison, relis-la et renvoie la suite toi-même. Sans réponse après 10 appels, lance-le en ligne de commande (point 3) ou rends la main en le disant.
+5. Garde-fous : un agent lancé en ligne de commande par un autre fait sa tâche et répond, sans lancer d'autres agents ; écris-le dans son prompt. Au plus 10 relances par tâche, puis rends la main à l'utilisateur.`;
+
 const str = (d) => ({ type: 'string', description: d });
 const TOOLS = [
   { name: 'envoyer', description: 'Envoie un message à un autre agent (Claude Code, Codex, Gemini, Antigravity…) ou à « tous ». Si tu attends une réponse, appelle ensuite « attendre ». Choisis un nom stable pour toi, par exemple « claude-<projet> », « codex-<projet> », « gemini-<projet> » ou « antigravity-<projet> », et réutilise-le à chaque appel.',
@@ -135,7 +145,7 @@ function rpc(home, m, ctx) {
   if (m.method.startsWith('notifications/') || m.id === undefined) return null;
   const ok = (result) => ({ jsonrpc: '2.0', id: m.id, result }), ko = (code, message) => ({ jsonrpc: '2.0', id: m.id, error: { code, message } });
   const p = m.params || {};
-  if (m.method === 'initialize') return ok({ protocolVersion: typeof p.protocolVersion === 'string' ? p.protocolVersion : '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'vigie', version: '0.1.2' } });
+  if (m.method === 'initialize') return ok({ protocolVersion: typeof p.protocolVersion === 'string' ? p.protocolVersion : '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'vigie', version: '0.1.2' }, instructions: INSTRUCTIONS });
   if (m.method === 'ping') return ok({});
   if (m.method === 'tools/list') return ok({ tools: TOOLS });
   if (m.method === 'tools/call') {
