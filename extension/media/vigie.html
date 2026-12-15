@@ -169,7 +169,7 @@
   #mail .msg:last-child{border-bottom:0}
   #mail .msg.new{animation:mailnew 2.4s ease-out}
   #mail .msg b{font:600 11px var(--mono);white-space:nowrap}
-  #mail .msg time{font:10.5px var(--mono);color:var(--mute);justify-self:end;grid-column:2;grid-row:1}
+  #mail .msg time{font:10.5px var(--mono);color:var(--mute);justify-self:end;white-space:nowrap;grid-column:2;grid-row:1}
   #mail .msg p{grid-column:1/3;margin:0;color:var(--txt);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
   #mail .none{color:var(--mute);font-size:11.5px}
   @keyframes mailnew{from{background:color-mix(in srgb,var(--acc) 30%,transparent)}to{background:transparent}}
@@ -214,6 +214,16 @@
   .task.in_progress .b{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc-bg)}
   .task.in_progress{color:var(--acc-txt)}
   .lim{margin-top:10px}.lim:first-child{margin-top:2px}
+  .tk{display:grid;grid-template-columns:auto minmax(80px,1fr) auto;gap:2px 8px;align-items:baseline;padding:5px 0;border-bottom:1px dashed var(--line);font-size:12px}
+  .tk:last-child{border-bottom:0}
+  .tk .st{font:10.5px var(--mono);padding:0 6px;border-radius:9px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+  .tk.en_cours .st{color:var(--acc-txt);border-color:var(--acc)}.tk.offerte .st{color:var(--acc2);border-color:var(--acc2)}
+  .tk.bloquee .st{color:var(--warn);border-color:var(--warn)}.tk.faite{color:var(--mute)}.tk.faite b{text-decoration:line-through;font-weight:400}
+  .tk b{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tk .by{font:10.5px var(--mono);color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:22ch}
+  .tk .ov{grid-column:2/4;color:var(--warn);font-size:11px}
+  #tk-new{margin-top:8px}
+  #tk-msg{font:11px var(--mono);color:var(--mute);margin-top:6px;white-space:pre-wrap;word-break:break-word}#tk-msg.err{color:var(--warn)}#tk-msg:empty{display:none}
   .lim .l1{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
   .lim .l1 b{font-weight:500;font-size:12px}
   .lim .pc{font:600 16px var(--mono)}
@@ -289,11 +299,11 @@
     <button id="export" title="Exporter la config Claude (CLAUDE.md, skills, agents, plugins, routage Vigie) dans une archive à réinstaller ailleurs">⤓ Exporter ma config</button><button id="web" title="Ouvrir ce dashboard dans le navigateur (mis à jour en direct)">Navigateur ↗</button><button id="term" title="Aller au chat Claude Code">Chat Claude</button><button id="cterm" title="Lancer claude dans un terminal">Terminal Claude</button><span id="agentBtns" style="display:contents"></span><button id="refresh" title="Rafraîchir">↻</button></div>
   <div class="card" id="attn"></div>
   <div class="card" id="c-tok">
-    <div class="sub"><span title="Entrée + écriture en cache + sortie, sans le cache relu">Tokens de la session (hors cache relu)</span><span id="req"></span></div>
+    <div class="sub"><span id="tok-h" title="Entrée + écriture en cache + sortie, sans le cache relu">Tokens de la session (hors cache relu)</span><span id="req"></span></div>
     <div class="big" id="tok">0</div>
     <div class="meter">
       <div class="bar"><i id="ctx" style="width:0"></i></div>
-      <div class="split"><span>contexte lead <b id="ctxp">0%</b></span><span>sortie <b id="tout">0</b></span><span title="Tokens relus depuis le cache : facturés ≈ 10 % du prix normal">cache relu <b id="cache">0</b></span><span>coût <b id="cost">—</b></span></div>
+      <div class="split"><span><span id="ctx-h">contexte lead</span> <b id="ctxp">0%</b></span><span>sortie <b id="tout">0</b></span><span title="Tokens relus depuis le cache : facturés ≈ 10 % du prix normal">cache relu <b id="cache">0</b></span><span>coût <b id="cost">—</b></span></div>
     </div>
   </div>
   <div class="cols">
@@ -309,7 +319,13 @@
         <div id="tasks" style="margin-top:8px"></div>
       </div>
       <div class="card">
-        <div class="sub"><span>Limites du plan (abonnement)</span><span id="lim-at"></span></div>
+        <div class="sub"><span title="Tâches que les agents se partagent par Vigie (outils tache_*) : un seul les prend, et un agent peut passer le relais à un autre avec un brief de reprise">Tâches partagées</span><span id="tk-n"></span></div>
+        <div id="tk"></div>
+        <div class="attn-r" id="tk-new"><input id="tk-t" maxlength="200" placeholder="Nouvelle tâche pour les agents…" aria-label="Titre d'une nouvelle tâche partagée"><button class="btn" id="tk-add">Créer</button></div>
+        <div id="tk-msg" role="status"></div>
+      </div>
+      <div class="card">
+        <div class="sub"><span id="lim-h">Limites du plan (abonnement)</span><span id="lim-at"></span></div>
         <div id="limits"></div>
       </div>
     </div>
@@ -363,7 +379,7 @@ const kilo = (n) => (n >= 1000 ? (n / 1000).toLocaleString('fr-FR', { maximumFra
 // Tokens « neufs » : entrée + écriture en cache + sortie. Le cache relu (≈ 10 % du prix) est affiché à part.
 const sum = (t) => t.input + t.output + t.cacheWrite;
 const short = (m) => (String(m).match(/opus|sonnet|haiku|fable/) || [m])[0];
-const CTX = 200000, LIVE = 600000; // mêmes valeurs que extension.js
+const CTX = 200000, LIVE = 600000, win = (c) => (c > CTX ? 1e6 : CTX); // mêmes valeurs que extension.js
 const COLORS = ['--acc', '--acc2', '--c3', '--c1', '--c2', '--c4', '--warn', '--ok'];
 const ICON = { projet: '📁', utilisateur: '👤' };
 
@@ -375,6 +391,9 @@ $('web').onclick = () => vscode.postMessage('browser');
 $('export').onclick = () => (vscode.web ? location.assign('/export' + location.search) : vscode.postMessage('export'));
 $('refresh').onclick = () => vscode.postMessage('refresh');
 const sendReply = (inp) => { const text = inp?.value.trim(); if (!text) return; inp.value = ''; vscode.postMessage({ reply: { to: inp.dataset.to, text, project: inp.dataset.proj || undefined } }); };
+const addTask = () => { const titre = $('tk-t').value.trim(); if (!titre) return; $('tk-t').value = ''; vscode.postMessage({ tache: { titre } }); };
+$('tk-add').onclick = addTask;
+$('tk-t').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); addTask(); } };
 $('attn').onclick = (e) => { if (e.target.dataset.send !== undefined) sendReply(e.target.closest('.attn-r')?.querySelector('input')); };
 $('attn').onkeydown = (e) => { if (e.key === 'Enter' && e.target.matches('input[data-to]')) { e.preventDefault(); sendReply(e.target); } };
 let pOpen = false; const evOpen = new Set(); // dépliés : survivent aux rafraîchissements
@@ -405,7 +424,7 @@ const OR = [['sys', 'Prompt système + outils', '--c1'], ['mem', 'CLAUDE.md / m�
 // Agents en arbre (transcript.js mergeSessions) : chaque conversation est un lead suivi de ses sous-agents ; couleur, dernier outil, dernière skill.
 function agentsOf({ session: s, now }) {
   if (!s) return [];
-  const list = s.agents.map((a) => ({ id: a.id, sid: a.sid, lead: !!a.lead, depth: a.depth || 0, parent: a.parent, name: a.description || a.id, models: a.models || [], effort: a.effort || '', tok: sum(a.totals), cost: a.cost, origin: a.origin, context: a.context, skills: a.skills || [], files: a.files || [], mtime: a.mtime, done: a.done, lastPrompt: a.lastPrompt }));
+  const list = s.agents.map((a) => ({ id: a.id, sid: a.sid, lead: !!a.lead, depth: a.depth || 0, parent: a.parent, name: a.description || a.id, models: a.models || [], effort: a.effort || '', kind: a.kind || 'claude', limits: a.limits, totals: a.totals, tok: sum(a.totals), cost: a.cost, origin: a.origin, context: a.context, skills: a.skills || [], files: a.files || [], mtime: a.mtime, done: a.done, lastPrompt: a.lastPrompt }));
   const names = Object.fromEntries(list.map((a) => [a.id, a.name]));
   list.forEach((a, i) => {
     a.up = names[a.parent] || '';
@@ -528,8 +547,26 @@ function renderMail(d) {
   seenMail = new Set(ms.map(key));
 }
 
+// Tâches partagées (src/taches.js) : ouvertes d'abord, puis les 5 dernières faites ; ⚠ si deux tâches en cours annoncent un même fichier.
+const TK = { en_cours: 'en cours', offerte: 'relais offert', bloquee: 'bloquée', a_faire: 'à faire', faite: 'faite' };
+function renderTasks(d) {
+  const ts = d.taches || [], order = ['en_cours', 'offerte', 'bloquee', 'a_faire'];
+  const open = ts.filter((t) => t.etat !== 'faite').sort((a, b) => order.indexOf(a.etat) - order.indexOf(b.etat)), done = ts.filter((t) => t.etat === 'faite').slice(0, 5);
+  $('tk-n').textContent = ts.length ? `${open.length} ouverte${open.length > 1 ? 's' : ''}` : '';
+  $('tk').innerHTML = [...open, ...done].map((t) => {
+    const who = t.etat === 'offerte' ? `→ ${t.pour}` : t.etat === 'faite' ? `fait par ${t.pour || '?'}` : t.tenant || (t.pour ? `pour ${t.pour}` : 'libre');
+    const b = t.brief, tip = [t.detail, b && `Fait : ${b.fait}\nReste : ${b.reste}${b.verifs ? `\nVérifications : ${b.verifs}` : ''}${b.pieges ? `\nPièges : ${b.pieges}` : ''}`, t.bilan && `Bilan : ${t.bilan}`,
+      t.depend_de?.length && `Après ${t.depend_de.map((n) => '#' + n).join(', ')}`, t.fichiers?.length && `Fichiers : ${t.fichiers.join(', ')}`, `Créée par ${t.par}`].filter(Boolean).join('\n');
+    const o = t.ov || [];
+    return `<div class="tk ${esc(t.etat)}" title="${esc(tip)}"><span class="st">${esc(TK[t.etat] || t.etat)}</span><b>#${esc(t.id)} ${esc(t.titre)}</b><span class="by" title="${esc(t.etat === 'offerte' ? `${t.cede} → ${t.pour}` : who)}">${esc(who)}</span>` +
+      (o.length ? `<span class="ov">⚠ mêmes fichiers que ${esc(o.join(', '))}</span>` : '') + '</div>';
+  }).join('') || '<div class="empty">Aucune tâche. Les agents en créent avec « tache_creer » et passent le relais avec « tache_relayer » ; tu peux aussi en poser une ici.</div>';
+}
+
 function renderLive(d, agents) {
-  const s = d.session, t = s?.totals || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, total = sum(t);
+  // Agent cliqué : la carte Tokens et les limites parlent de lui ; sinon de toute la session.
+  const s = d.session, one = agents.find((a) => a.name === focus);
+  const t = one?.totals || s?.totals || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, total = sum(t);
   const live = s && d.now - s.mtime < LIVE;
   const ab = (d.agents || []).flatMap((a) => [a.chat && `<button data-act="chat" data-kind="${esc(a.kind)}" title="Aller au chat ${esc(a.label)}">Chat ${esc(a.label)}</button>`,
     a.term && `<button data-act="term" data-kind="${esc(a.kind)}" title="Lancer ${esc(a.kind)} dans un terminal">Terminal ${esc(a.label)}</button>`]).filter(Boolean).join('');
@@ -538,8 +575,10 @@ function renderLive(d, agents) {
   $('state').textContent = !s ? 'aucune session' : live ? 'session Claude Code' : 'session au repos';
   $('models').innerHTML = (s?.models || []).map((m) => `<span class="pill">${esc(m)}</span>`).join(' ');
   $('tok').textContent = fmt(total);
-  $('req').textContent = s ? `${s.sessions > 1 ? `${s.sessions} conversations · ` : ''}${s.requests} requêtes` : '';
-  const c = Math.min(100, ((s?.context || 0) / CTX) * 100);
+  $('tok-h').textContent = one ? `Tokens de ${one.name} (hors cache relu)` : 'Tokens de la session (hors cache relu)';
+  $('ctx-h').textContent = one ? 'contexte' : 'contexte lead';
+  $('req').textContent = one ? 'agent sélectionné' : s ? `${s.sessions > 1 ? `${s.sessions} conversations · ` : ''}${s.requests} requêtes` : '';
+  const cx = (one ? one.context : s?.context) || 0, c = Math.min(100, (cx / win(cx)) * 100);
   $('ctx').style.width = c + '%';
   $('ctxp').textContent = Math.round(c) + '%';
   $('tout').textContent = fmt(t.output);
@@ -549,14 +588,14 @@ function renderLive(d, agents) {
   const o = { ...(sel?.origin || {}) }, ctx = sel?.context || 0, known = Object.values(o).reduce((a, b) => a + b, 0);
   if (known > ctx && known) for (const k in o) o[k] = (o[k] * ctx) / known;
   o.sys = Math.max(0, ctx - Object.values(o).reduce((a, b) => a + b, 0));
-  $('ocx').textContent = `contexte actuel${sel ? (sel.lead ? ` du ${sel.name}` : ` de ${sel.name}`) : ''} ≈ ${fmt(ctx)} (${Math.round((ctx / CTX) * 100)} %)`;
+  $('ocx').textContent = `contexte actuel${sel ? (sel.lead ? ` du ${sel.name}` : ` de ${sel.name}`) : ''} ≈ ${fmt(ctx)} (${Math.round((ctx / win(ctx)) * 100)}\u00a0%)`;
   $('stack').innerHTML = OR.map(([k, , v]) => `<i style="width:${ctx ? ((o[k] || 0) / ctx) * 100 : 0}%;background:var(${v})"></i>`).join('');
   $('leg').innerHTML = OR.map(([k, l, v]) => `<div><i style="background:var(${v})"></i><span>${l}</span><span>≈ ${fmt(o[k] || 0)}</span><span>${ctx ? Math.round(((o[k] || 0) / ctx) * 100) : 0}%</span></div>`).join('');
   $('big').innerHTML = (s?.events || []).filter((e) => e.tool !== 'texte' && e.tok > 0 && e.aid === sel?.id).sort((a, b) => b.tok - a.tok).slice(0, 5)
     .map((e) => `<div title="${esc(`${e.agent} · ${e.tool}(${e.detail})`)}"><b style="font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(`${e.tool}(${e.detail})`)}</b><span>≈ ${kilo(e.tok)}</span></div>`).join('');
   $('cache').textContent = `${fmt(t.cacheRead)}${total + t.cacheRead ? ` (${Math.round((t.cacheRead / (total + t.cacheRead)) * 100)} %)` : ''}`;
-  $('cost').textContent = s && (s.priced || s.cost) ? `≈ ${usd(s.cost)}${s.priced ? '' : ' (modèle inconnu exclu)'}` : '—';
-  $('cost').title = 'Équivalent tarif API Anthropic (pas la facture d\'un abonnement Claude)';
+  $('cost').textContent = one ? (one.cost ? `≈ ${usd(one.cost)}` : '—') : s && (s.priced || s.cost) ? `≈ ${usd(s.cost)}${s.priced ? '' : ' (modèle inconnu exclu)'}` : '—';
+  $('cost').title = 'Équivalent tarif API du fournisseur (pas la facture d\'un abonnement)';
 
   $('nag').textContent = agents.filter((a) => a.run).length + ' actif(s)';
   // Fichier écrit par au moins deux agents actifs : risque d'écrasement mutuel.
@@ -578,11 +617,18 @@ function renderLive(d, agents) {
   $('pbar').style.width = todos.length ? (done / todos.length) * 100 + '%' : '0';
   $('tasks').innerHTML = todos.map((x) => `<div class="task ${esc(x.status)}"><span class="b"></span>${esc(x.status === 'in_progress' && x.activeForm ? x.activeForm : x.content)}</div>`).join('') || '<div class="empty">Aucun plan dans cette session.</div>';
 
+  renderTasks(d);
+
   // rate_limits de la status line : { five_hour: { used_percentage, resets_at (s) }, seven_day: … } ; autres fenêtres affichées telles quelles.
-  const L = d.limits || {}, LN = { five_hour: 'Session (5 h)', seven_day: 'Semaine (7 j)', seven_day_opus: 'Semaine Opus', seven_day_sonnet: 'Semaine Sonnet' };
+  // Quotas propres à chaque fournisseur : ceux de l'agent sélectionné (ou du lead). Codex les joint à ses rollouts ; ils valent pour
+  // tout le compte, donc le relevé le plus récent parmi les agents Codex sert pour chacun d'eux.
+  const kind = sel?.kind || 'claude', KL = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini' }[kind] || kind;
+  const L = kind === 'claude' ? d.limits || {} : agents.filter((a) => a.kind === kind && a.limits).reduce((a, b) => (b.limits.at > (a?.at || 0) ? b.limits : a), null) || {};
+  $('lim-h').textContent = `Limites du plan ${KL} (abonnement)`;
+  const LN = { five_hour: 'Session (5 h)', seven_day: 'Semaine (7 j)', seven_day_opus: 'Semaine Opus', seven_day_sonnet: 'Semaine Sonnet' };
   const left = (r) => { const ms = (typeof r === 'number' ? r * 1000 : Date.parse(r)) - d.now; if (!(ms > 0)) return ''; const h = Math.floor(ms / 36e5), m = Math.round((ms % 36e5) / 6e4); return `réinit. dans ${h >= 24 ? Math.floor(h / 24) + ' j ' + (h % 24) + ' h' : h ? h + ' h ' + m + ' min' : m + ' min'}`; };
   const wins = Object.entries(L).filter(([, w]) => w && typeof w.used_percentage === 'number');
-  const age = L.at ? Math.max(0, Math.round((d.now - L.at) / 6e4)) : 0, old = age > 10;
+  const age = L.at ? Math.max(0, Math.round((d.now - L.at) / 6e4)) : 0, old = kind === 'claude' && age > 10; // Codex : relevé à chacun de ses tours, l'âge seul suffit
   // usage.json n'est écrit que par la status line, que seul Claude Code en terminal exécute (pas le panneau VS Code).
   $('lim-at').textContent = L.at ? (old ? `⚠ figé depuis ${kilo(age)} min` : `relevé il y a ${kilo(age)} min`) : '';
   $('lim-at').title = old ? 'Ces chiffres viennent de la status line, lancée seulement par Claude Code dans un terminal. Le panneau Claude Code de VS Code ne la lance pas : ils restent figés tant qu\'aucune session terminal ne répond.' : '';
@@ -591,7 +637,7 @@ function renderLive(d, agents) {
     const r = left(w.resets_at), p = w.resets_at && !r ? 0 : Math.min(100, Math.max(0, w.used_percentage)); // fenêtre déjà réinitialisée : 0 % jusqu'au prochain relevé
     return `<div class="lim${p >= 80 ? ' hi' : ''}"><div class="l1"><b>${esc(LN[k] || k.replace(/_/g, ' '))}</b><span class="pc">${Math.round(p)} %</span></div><div class="bar"><i style="width:${p}%"></i></div>` +
       `<div class="rs">${r || (w.resets_at ? 'réinitialisée, en attente du prochain relevé' : '')}</div></div>`; }).join('')
-    || '<div class="empty">En attente de la prochaine réponse de Claude (abonnement Pro/Max requis).</div>';
+    || `<div class="empty">${kind === 'claude' ? 'En attente de la prochaine réponse de Claude (abonnement Pro/Max requis).' : kind === 'codex' ? 'En attente du prochain tour de Codex (abonnement ChatGPT requis).' : `${esc(KL)} n'écrit pas ses quotas dans ses journaux : Vigie ne peut pas les afficher.`}</div>`;
 
   const R = d.routing?.skills || {}, routed = d.skills.filter((k) => R[k.name]?.mode === 'routee');
   const all = d.skills.reduce((a, k) => a + listCost(k), 0), vis = d.skills.filter((k) => !k.hidden).reduce((a, k) => a + listCost(k), 0);
@@ -704,6 +750,7 @@ window.addEventListener('message', (e) => {
   if (!d || typeof d !== 'object') return;
   if (d.editor) { document.body.classList.add('ed'); return renderEditor(d.editor); }
   if (d.toast !== undefined) return toast(d.toast, d.error);
+  if (d.tkMsg !== undefined) { $('tk-msg').textContent = d.tkMsg; $('tk-msg').className = d.error ? 'err' : ''; return; }
   if (d.tested) return renderTested(d.tested);
   if (d.ui) { if (d.ui.hov) { hov = d.ui.hov; relight(); } if (d.ui.focus) { focus = d.ui.focus; render(); } return; }
   last = d;

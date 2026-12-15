@@ -68,7 +68,7 @@ test('JSON-RPC : initialize, tools/list, tools/call, notification, inconnu', () 
   assert.equal(i.result.protocolVersion, '2024-11-05');
   assert.equal(i.result.serverInfo.name, 'vigie');
   assert.match(i.result.instructions, /codex exec/);
-  assert.deepEqual(mb.rpc(h, { jsonrpc: '2.0', id: 2, method: 'tools/list' }).result.tools.map((t) => t.name), ['envoyer', 'lire', 'attendre', 'qui']);
+  assert.deepEqual(mb.rpc(h, { jsonrpc: '2.0', id: 2, method: 'tools/list' }).result.tools.map((t) => t.name), ['envoyer', 'lire', 'attendre', 'taches', 'tache_creer', 'tache_prendre', 'tache_relayer', 'tache_finir', 'qui']);
   assert.match(call(h, 'envoyer', { de: 'a', a: 'b', message: 'x' }).result.content[0].text, /^Message envoyé. b n'est pas en écoute.*appelle « attendre »/);
   assert.equal(JSON.parse(call(h, 'lire', { moi: 'b' }).result.content[0].text)[0].text, 'x');
   assert.equal(mb.rpc(h, { jsonrpc: '2.0', method: 'notifications/initialized' }), null);
@@ -120,7 +120,7 @@ test('serveur HTTP : jeton et Host exigés, POST /mcp, GET 405', async (t) => {
   assert.equal((await req('POST', ok, 'pas json')).s, 400);
   const r = await req('POST', ok, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}');
   assert.equal(r.s, 200);
-  assert.equal(JSON.parse(r.d).result.tools.length, 4);
+  assert.equal(JSON.parse(r.d).result.tools.length, 9);
 });
 
 test('rotate : garde les 1000 derniers, un curseur ne fait pas relire ni sauter de message', () => {
@@ -210,7 +210,7 @@ test('humain : message adressé à humain lisible, réponse reçue par l\'agent,
   assert.deepEqual(mb.read(h, 'claude-a', '/p/a').map((m) => [m.from, m.text]), [['humain', 'Oui, v1.']]);
   const init = mb.rpc(h, { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
   assert.match(init.result.instructions, /humain.*attendre/);
-  assert.equal(mb.rpc(h, { jsonrpc: '2.0', id: 2, method: 'tools/list' }).result.tools.length, 4);
+  assert.equal(mb.rpc(h, { jsonrpc: '2.0', id: 2, method: 'tools/list' }).result.tools.length, 9);
 });
 
 test('présence : envoyer dit si le destinataire attendait, qui filtre par projet, historique sans consommer', async () => {

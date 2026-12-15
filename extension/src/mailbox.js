@@ -5,6 +5,7 @@ const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
 const skillfile = require('./skillfile');
+const taches = require('./taches');
 
 const PORT = 47321, URL_MCP = `http://127.0.0.1:${PORT}/mcp`, MAX_TEXT = 20000, MAX_BODY = 256 * 1024, MAX_BOX = 2 * 1024 * 1024, KEEP = 1000;
 const VERSION = require('../package.json').version;
@@ -37,7 +38,8 @@ function all(home) {
 const recent = (home, n = 100) => all(home).slice(-n);
 
 // Entrées du réseau : chaînes non vides, noms ≤ 64, texte ≤ MAX_TEXT.
-const name = (v, k) => { if (typeof v !== 'string' || !v.trim() || v.trim().length > 64) throw new Error(`« ${k} » : nom attendu (texte non vide, 64 caractères max).`); return v.trim(); };
+// Lettres, chiffres, . _ - : un nom entre dans les commandes de relance proposées aux agents.
+const name = (v, k) => { if (typeof v !== 'string' || !/^[\p{L}\p{N}._-]{1,64}$/u.test(v.trim())) throw new Error(`« ${k} » : nom attendu (lettres, chiffres, . _ -, 64 caractères max).`); return v.trim(); };
 
 // Dossier du projet de l'agent (chemin absolu) : sert à n'afficher que les messages du projet ouvert. Facultatif (anciens clients).
 const proj = (v) => { if (v === undefined || v === null || v === '') return undefined;
@@ -56,7 +58,14 @@ const lastWait = new Map();
 // Prévient le panneau quand un agent se met en écoute ou cesse de l'être (début, fin d'attente, fin du délai LISTEN_GAP).
 let onListen = () => {};
 const listenChanged = (later) => { onListen(); if (later) setTimeout(() => onListen(), LISTEN_GAP + 500).unref?.(); };
-const listening = (home, me) => [...waiters].some((w) => w.home === home && w.me === me) || Date.now() - (lastWait.get(`${home}\0${me}`) || 0) < LISTEN_GAP; // 50 s : sous le délai d'outil MCP par défaut de Codex (60 s)
+// Par projet : un agent qui écoute dans un autre projet n'est pas en écoute ici (sans projet connu : tous).
+const lw = (home, me, project) => `${home}\0${me}\0${project ? norm(project) : ''}`;
+const sameProj = (a, b) => !a || !b || norm(a) === norm(b);
+function listening(home, me, project) {
+  const p = project && path.resolve(project), pre = `${home}\0${me}\0`;
+  return [...waiters].some((w) => w.home === home && w.me === me && sameProj(w.project, p))
+    || [...lastWait].some(([k, t]) => Date.now() - t < LISTEN_GAP && k.startsWith(pre) && sameProj(k.slice(pre.length), p && norm(p)));
+} // 50 s : sous le délai d'outil MCP par défaut de Codex (60 s)
 
 function send(home, from, to, text, project) {
   from = name(from, 'de'); to = name(to, 'a'); project = proj(project);
@@ -68,7 +77,7 @@ function send(home, from, to, text, project) {
   let woken = 0;
   for (const w of waiters) if (w.home === home && forMe(msg, w.me, w.project)) { w.wake(); woken++; }
   try { if (fs.statSync(box(home)).size > MAX_BOX) rotate(home); } catch { /* rotation ratée : on garde tout */ }
-  return { reveille: woken > 0, en_ecoute: to !== "tous" && (woken > 0 || listening(home, to)) };
+  return { reveille: woken > 0, en_ecoute: to !== "tous" && (woken > 0 || listening(home, to, project)) };
 }
 
 // Garde les KEEP derniers messages ; les curseurs (des positions) reculent d'autant.
@@ -112,7 +121,7 @@ function wait(home, me, project, secs, gone = () => false, onGone) {
   return new Promise((resolve) => {
     const w = { home, me, project, wake: () => done(true) }, t = setTimeout(() => done(false), s * 1000);
     // Une seule fois (la coupure peut suivre le réveil) ; client parti : plus « en écoute ».
-    function done(got) { if (!waiters.delete(w)) return; clearTimeout(t); if (!gone()) lastWait.set(`${home}\0${me}`, Date.now()); else lastWait.delete(`${home}\0${me}`); resolve(got && !gone() ? read(home, me, project) : []); listenChanged(true); }
+    function done(got) { if (!waiters.delete(w)) return; clearTimeout(t); if (!gone()) lastWait.set(lw(home, me, project), Date.now()); else lastWait.delete(lw(home, me, project)); resolve(got && !gone() ? read(home, me, project) : []); listenChanged(true); }
     waiters.add(w); listenChanged();
     onGone?.(() => done(false));
   });
@@ -124,7 +133,7 @@ function who(home, project) {
   for (const m of all(home)) { if (project && !inProject(m, project)) continue; seen[m.from] = m.t; if (m.to !== 'tous') seen[m.to] ||= null; }
   // Un agent qui attend sans avoir encore rien envoyé figure aussi dans la liste.
   for (const w of waiters) if (w.home === home && !(w.me in seen) && !(project && w.project && norm(w.project) !== norm(project))) seen[w.me] = null;
-  return Object.entries(seen).map(([n, t]) => ({ nom: n, derniere_activite: t, en_ecoute: listening(home, n) }));
+  return Object.entries(seen).map(([n, t]) => ({ nom: n, derniere_activite: t, en_ecoute: listening(home, n, project) }));
 }
 
 // Consignes MCP (champ `instructions` d'initialize) : lues par chaque agent branché, Claude Code, Codex, Gemini.
@@ -133,12 +142,14 @@ const INSTRUCTIONS = `Vigie relie plusieurs agents IA (Claude Code, Codex, Gemin
 2. Pour savoir qui écoute, appelle « qui » avec ton projet : « en_ecoute » vrai = l'agent attend un message, « envoyer » lui suffit. La réponse d'« envoyer » dit aussi si le destinataire l'a reçu.
 3. Un agent inactif ne lira pas ton message : lance-le toi-même en ligne de commande, dans le dossier du projet, avec la tâche complète dans le prompt.
    Donne-lui ton propre niveau d'effort (<effort> : low, medium, high…), sauf si l'utilisateur en a demandé un autre : sans option, chaque CLI prend son défaut (agy part en High).
-   Codex : codex exec --skip-git-repo-check -s workspace-write -c model_reasoning_effort=<effort> "<tâche>" (codex exec --skip-git-repo-check -s workspace-write -c model_reasoning_effort=<effort> resume --last "<tâche>" pour reprendre sa dernière session). Claude Code : claude --effort <effort> --permission-mode acceptEdits --allowedTools mcp__vigie -p "<tâche>". Antigravity : agy --effort <effort> --mode accept-edits -p "<tâche>" (agy --effort <effort> --mode accept-edits -c -p "<tâche>" pour reprendre sa dernière conversation ; agy est dans ~/.gemini/bin s'il n'est pas dans le PATH). Gemini : gemini --approval-mode auto_edit -p "<tâche>". Ces options lui permettent de modifier les fichiers du projet (sans elles, il ne peut que lire).
+   Codex : codex exec --skip-git-repo-check -s workspace-write -c model_reasoning_effort=<effort> "<tâche>" (codex exec --skip-git-repo-check -s workspace-write -c model_reasoning_effort=<effort> resume --last "<tâche>" pour reprendre sa dernière session). Claude Code : claude --effort <effort> --permission-mode acceptEdits --allowedTools mcp__vigie -p "<tâche>". Antigravity : agy --effort <effort> --mode auto -p "<tâche>" (agy --effort <effort> --mode auto -c -p "<tâche>" pour reprendre sa dernière conversation ; agy est dans ~/.gemini/bin s'il n'est pas dans le PATH ; en -p, --mode accept-edits crée des fichiers mais ne peut pas en modifier un existant). Gemini : gemini --approval-mode auto_edit -p "<tâche>". Ces options lui permettent de modifier les fichiers du projet (sans elles, il ne peut que lire).
    Sa réponse revient directement dans ta commande : lis-la, puis lance la suite. En arrière-plan, ferme son entrée (< /dev/null, ou < NUL sous cmd) : sinon codex exec attend stdin et ne fait rien.
 4. Après « envoyer » à un agent qui a accepté une tâche, rappelle « attendre » en boucle jusqu'à sa livraison, relis-la et renvoie la suite toi-même. Sans réponse après 10 appels, lance-le en ligne de commande (point 3) ou rends la main en le disant.
 5. Si tu reprends un travail ou viens d'être lancé par un autre agent, appelle « lire » avec historique: 20 pour connaître les décisions déjà prises. Avant de livrer, lance la vérification la plus courte qui prouve ton travail (test ciblé, build, lint) ; termine par un bilan : résultat, fichiers modifiés, vérifications faites (ou « non vérifié » et pourquoi), blocages.
-6. Garde-fous : un agent lancé en ligne de commande par un autre fait sa tâche et répond, sans lancer d'autres agents ; écris-le dans son prompt. Au plus 10 relances par tâche, puis rends la main à l'utilisateur.
-7. Pour poser une question à l'utilisateur, fais « envoyer » à « humain », puis « attendre » ; rappelle « attendre » si la réponse tarde (l'humain peut mettre plusieurs minutes).`;
+6. Garde-fous : un agent lancé en ligne de commande par un autre fait sa tâche et répond, sans lancer d'autres agents ; écris-le dans son prompt. « tache_relayer » lui reste permis : c'est l'agent qui l'a lancé qui relance le suivant. Au plus 10 relances par tâche, puis rends la main à l'utilisateur.
+7. Pour poser une question à l'utilisateur, fais « envoyer » à « humain », puis « attendre » ; rappelle « attendre » si la réponse tarde (l'humain peut mettre plusieurs minutes).
+8. Tâches partagées : « tache_creer » pose une tâche (pour un agent ou libre), « tache_prendre » la prend (un seul gagnant), « tache_finir » la clôt avec ton bilan. Au début d'un travail ou après une compaction, appelle « taches » avec pour: <ton nom> pour retrouver les tiennes. Annonce les fichiers que tu vas modifier : Vigie prévient si une autre tâche en cours les annonce aussi.
+9. Passer le relais : si tu ne peux pas finir (contexte presque plein, autre compétence nécessaire), appelle « tache_relayer » avec ce qui est fait, ce qui reste, les vérifications et les pièges. Le receveur l'accepte avec « tache_prendre » ; il ne lit le brief qu'à son prochain tour, donc lance-le s'il n'écoute pas (la réponse donne la commande).`;
 
 const str = (d) => ({ type: 'string', description: d });
 const TOOLS = [
@@ -148,6 +159,19 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { moi: str('Ton nom stable'), projet: str('Chemin absolu de ton dossier de travail (le projet)'), historique: { type: 'number', description: 'Facultatif : relire les N derniers échanges du projet (50 au plus)' } }, required: ['moi', 'projet'] } },
   { name: 'attendre', description: `Attend un message qui t'est adressé (ou à « tous ») et le renvoie dès qu'il arrive, au plus ${WAIT_MAX} s. Appelle-le après « envoyer » quand tu attends une réponse, et rappelle-le tant qu'elle n'est pas venue (ou reprends ton travail si elle n'est pas nécessaire).`,
     inputSchema: { type: 'object', properties: { moi: str('Ton nom stable'), projet: str('Chemin absolu de ton dossier de travail (le projet)'), secondes: { type: 'number', description: `Attente maximale, ${WAIT_MAX} s par défaut et au plus` } }, required: ['moi', 'projet'] } },
+  { name: 'taches', description: 'Liste les tâches ouvertes du projet (a_faire, offerte, en_cours, bloquee ; etat: faite pour les finies), avec leur brief de relais et leur bilan. Avec « pour », celles d\'un agent (les tiennes après une compaction).',
+    inputSchema: { type: 'object', properties: { projet: str('Chemin absolu de ton dossier de travail (le projet)'), pour: str('Facultatif : nom d\'un agent'), etat: str('Facultatif : a_faire, offerte, en_cours, bloquee ou faite') }, required: ['projet'] } },
+  { name: 'tache_creer', description: 'Crée une tâche partagée dans le projet, pour un agent précis (prévenu par message) ou libre (pour vide). Annonce les fichiers qu\'elle modifiera.',
+    inputSchema: { type: 'object', properties: { de: str('Ton nom stable'), projet: str('Chemin absolu de ton dossier de travail (le projet)'), titre: str('Titre court'), detail: str('Facultatif : consignes et critère d\'acceptation'), pour: str('Facultatif : agent à qui la confier'),
+      depend_de: { type: 'array', items: { type: 'number' }, description: 'Facultatif : numéros des tâches à finir avant' }, fichiers: { type: 'array', items: { type: 'string' }, description: 'Facultatif : fichiers que la tâche modifiera' } }, required: ['de', 'projet', 'titre'] } },
+  { name: 'tache_prendre', description: 'Prend une tâche (ou accepte un relais qui t\'est offert, ou reprend ton propre relais non encore pris). Refusé si un autre la tient ; forcer: true seulement si elle est abandonnée.',
+    inputSchema: { type: 'object', properties: { moi: str('Ton nom stable'), projet: str('Chemin absolu de ton dossier de travail (le projet)'), id: { type: 'number', description: 'Numéro de la tâche' }, forcer: { type: 'boolean', description: 'Facultatif : reprendre une tâche tenue par un agent qui l\'a abandonnée' } }, required: ['moi', 'projet', 'id'] } },
+  { name: 'tache_relayer', description: 'Passe le relais d\'une tâche à un autre agent avec un brief de reprise. Sans id, crée la tâche à la volée (titre obligatoire). Le receveur l\'accepte avec « tache_prendre ».',
+    inputSchema: { type: 'object', properties: { de: str('Ton nom stable'), a: str('Agent qui reprend'), projet: str('Chemin absolu de ton dossier de travail (le projet)'), id: { type: 'number', description: 'Facultatif : numéro de la tâche relayée' }, titre: str('Titre, si pas d\'id'),
+      fait: str('Ce qui est fait, décisions prises'), reste: str('Ce qui reste à faire, prochaine étape concrète'), verifs: str('Facultatif : vérifications faites et leur résultat'), pieges: str('Facultatif : ce qui a échoué, à ne pas refaire'),
+      fichiers: { type: 'array', items: { type: 'string' }, description: 'Facultatif : fichiers concernés' } }, required: ['de', 'a', 'projet', 'fait', 'reste'] } },
+  { name: 'tache_finir', description: 'Clôt une tâche que tu tiens, avec ton bilan (résultat, fichiers, vérifications). etat: « bloquee » si tu attends une décision ou une information.',
+    inputSchema: { type: 'object', properties: { moi: str('Ton nom stable'), projet: str('Chemin absolu de ton dossier de travail (le projet)'), id: { type: 'number', description: 'Numéro de la tâche' }, bilan: str('Résultat, fichiers modifiés, vérifications'), etat: str('Facultatif : faite (défaut) ou bloquee') }, required: ['moi', 'projet', 'id', 'bilan'] } },
   { name: 'qui', description: 'Liste les agents vus dans la boîte aux lettres, avec leur dernière activité et « en_ecoute » (en train d\'attendre un message : « envoyer » lui suffit).', inputSchema: { type: 'object', properties: { projet: str('Facultatif : chemin absolu du projet, pour ne lister que ses agents') } } },
 ];
 
@@ -160,6 +184,15 @@ function call(home, tool, a = {}, ctx = {}) {
     : 'Aucun message pour l\'instant. Rappelle « attendre » pour continuer à attendre la réponse, ou reprends ton travail si elle n\'est pas nécessaire.'));
   if (tool === 'lire') { const r = read(home, a.moi, a.projet, a.historique); return r.length ? JSON.stringify(r) : (a.historique ? 'Aucun échange dans ce projet.' : 'Aucun nouveau message.'); }
   if (tool === 'qui') return JSON.stringify(who(home, a.projet));
+  if (tool === 'taches') { const r = taches.lister(home, a); return r.length ? JSON.stringify(r) : 'Aucune tâche.'; }
+  const T = { tache_creer: [taches.creer, 'de'], tache_prendre: [taches.prendre, 'moi'], tache_relayer: [taches.relayer, 'de'], tache_finir: [taches.finir, 'moi'] }[tool];
+  if (T) {
+    const r = T[0](home, a), from = a[T[1]].trim();
+    // Messages après l'écriture de la tâche : un échec d'envoi ne la défait pas, il est signalé.
+    let ok = true; for (const n of r.notes) try { send(home, from, n.to, n.text, a.projet); } catch { ok = false; }
+    const sleepy = r.wake && !listening(home, r.wake, a.projet) ? taches.wake(r.wake, r.id, path.resolve(a.projet.trim())) : '';
+    return r.text + (ok ? '' : ' (le message de notification n\'a pas pu être écrit)') + sleepy;
+  }
   throw Object.assign(new Error('outil inconnu : ' + tool), { rpc: -32602 });
 }
 
@@ -288,4 +321,4 @@ function remove(home) {
   return done;
 }
 
-module.exports = { onListen: (f) => { onListen = f; }, inProject, wait, rotate, PORT, box, token, send, read, who, recent, rpc, serve, claim, install, remove, VERSION };
+module.exports = { onListen: (f) => { onListen = f; }, call, inProject, wait, rotate, PORT, box, token, send, read, who, recent, rpc, serve, claim, install, remove, VERSION };

@@ -9,6 +9,7 @@ const { mergeSessions, dropCleared, projectDir, listSkills, latestCwd } = requir
 const { loadRouting, readRouting, route, configFile } = require('./router');
 const skillfile = require('./skillfile');
 const mailbox = require('./mailbox');
+const taches = require('./taches');
 const { fetchUsage } = require('./usage');
 
 const projectsDir = path.join(os.homedir(), '.claude', 'projects');
@@ -16,7 +17,8 @@ const fmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3)
 // Tokens « neufs » : entrée + écriture en cache + sortie. Le cache relu (≈ 10 % du prix) est affiché à part.
 const sum = (t) => t.input + t.output + t.cacheWrite;
 // shortcut: fenêtre de contexte supposée à 200k, à lire depuis le modèle si une variante 1M est utilisée.
-const CTX = 200000;
+// shortcut: fenêtre devinée (au-delà de 200 k, seule la fenêtre de 1 M est possible) ; à lire dans le journal s'il l'écrit un jour.
+const CTX = 200000, win = (c) => (c > CTX ? 1e6 : CTX);
 const LIVE = 600000; // actif = tour non terminé et fichier modifié il y a moins de 10 min (un outil long n'écrit rien)
 const busy = (x) => !!x && !x.done && Date.now() - x.mtime < LIVE;
 
@@ -84,7 +86,7 @@ function activate(ctx) {
   const findAgents = () => AGENTS.filter((a) => a.cli || a.chat).map((a) => ({ kind: a.kind, label: a.label,
     chat: !!(a.chat && vscode.extensions.getExtension(a.chat.ext)), term: !!(a.cli && hasCli(a.cli)) }));
   let agents = findAgents();
-  const data = (lc = liveCwd()) => ({ project: lc, session, skills, routing, hooked, limits, agents, route: route(routing, session?.lastPrompt),
+  const data = (lc = liveCwd()) => ({ project: lc, session, skills, routing, hooked, limits, agents, taches: lc ? taches.forProject(os.homedir(), lc) : [], route: route(routing, session?.lastPrompt),
     routes: Object.fromEntries((session?.agents || []).map((a) => [a.id, route(routing, a.lastPrompt)])), now: Date.now(),
     mail: { port: mailbox.PORT, up: mailUp,
       // En écoute : connu seulement de la fenêtre qui tient la boîte aux lettres (attentes en mémoire).
@@ -193,7 +195,7 @@ function activate(ctx) {
     // Dernière skill chargée par un agent encore actif (événements triés du plus récent au plus ancien).
     const live = new Set((session?.agents || []).filter(busy).map((a) => a.description || a.id));
     const cur = session?.events.find((e) => e.tool === 'Skill' && live.has(e.agent));
-    bar.text = session ? `◈ ${fmt(t)} tok${usd} · ctx ${Math.round((session.context / CTX) * 100)}% · ${active} actif(s)${cur ? ` · ${cur.agent} ↔ ${cur.detail}` : ''}` : '◈ Vigie : aucune session';
+    bar.text = session ? `◈ ${fmt(t)} tok${usd} · ctx ${Math.round((session.context / win(session.context)) * 100)}% · ${active} actif(s)${cur ? ` · ${cur.agent} ↔ ${cur.detail}` : ''}` : '◈ Vigie : aucune session';
     bar.show();
     // Pas de minuterie : un seul réveil, au moment précis où un agent cesse d'être « actif » ou une conversation sort de la liste.
     clearTimeout(stale);
@@ -480,6 +482,12 @@ function activate(ctx) {
         catch (e) { v.webview.postMessage({ toast: e.message, error: true }); }
       }
     }
+    else if (m?.tache && typeof m.tache === 'object') { // tâche posée par l'humain depuis le panneau, même chemin que les agents (validation, messages)
+      const lc = liveCwd();
+      if (!lc) return v.webview.postMessage({ tkMsg: 'Ouvre un dossier de projet pour créer une tâche.', error: true });
+      try { const r = mailbox.call(home, 'tache_creer', { de: 'humain', projet: lc, titre: String(m.tache.titre || ''), pour: m.tache.pour ? String(m.tache.pour) : undefined }); v.webview.postMessage({ tkMsg: r }); post(); }
+      catch (e) { v.webview.postMessage({ tkMsg: e.message, error: true }); }
+    }
     else if (typeof m?.open === 'string') { // seulement un fichier qu'un agent de la session a écrit
       if (!(session?.agents || []).some((a) => (a.files || []).includes(m.open))) return;
       const u = vscode.Uri.file(path.resolve(liveCwd() || '', m.open));
@@ -598,7 +606,7 @@ new EventSource('/events?t=${web}').onmessage = (e) => dispatchEvent(new Message
   try {
     listen(true);
     fs.mkdirSync(HOOK_DIR, { recursive: true });
-    mailWatcher = fs.watch(HOOK_DIR, (_, f) => { if (f === 'mailbox.jsonl') post(); });
+    mailWatcher = fs.watch(HOOK_DIR, (_, f) => { if (f === 'mailbox.jsonl' || f === 'taches.json') post(); });
     mailWatcher.on('error', () => { mailWatcher?.close(); mailWatcher = null; });
   } catch (e) { console.error('Vigie', e); }
   refresh();

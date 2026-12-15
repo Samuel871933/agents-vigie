@@ -177,7 +177,7 @@ function mergeSessions(list) {
     s.skills.forEach((k) => skills.add(k)); requests += s.requests; usd += s.cost; priced = priced && s.priced; };
   const children = (sid, pid, depth) => list.filter((c) => c.parent === sid && c !== list.find((x) => x.sessionId === sid)).forEach((c) => {
     const id = `cx:${c.sessionId}`, name = c.nickname || 'sous-agent codex';
-    agents.push({ id, parent: pid, depth, description: name, done: c.done, cost: c.cost, totals: c.totals, skills: c.leadSkills, models: c.leadModels, effort: c.leadEffort,
+    agents.push({ id, parent: pid, depth, description: name, done: c.done, cost: c.cost, totals: c.totals, skills: c.leadSkills, models: c.leadModels, effort: c.leadEffort, kind: c.kind, limits: c.limits,
       files: c.files || [], mtime: c.mtime, origin: c.origin, context: c.context, lastPrompt: c.lastPrompt });
     events.push(...c.events.map((e) => ({ ...e, aid: id, agent: name })));
     sum(c); if (depth < 8) children(c.sessionId, id, depth + 1); // borne : parent_thread_id cyclique
@@ -187,7 +187,7 @@ function mergeSessions(list) {
     const lid = many ? `lead:${s.sessionId}` : 'lead', name = roots.filter((x) => (x.kind || 'lead') === base).length > 1 ? `${base} ${n}` : base;
     const own = { ...s.totals };
     for (const a of s.agents) for (const k in own) own[k] -= a.totals[k];
-    agents.push({ id: lid, sid: s.sessionId, lead: true, depth: 0, description: name, done: s.done, cost: s.leadCost, totals: own, skills: s.leadSkills, models: s.leadModels, effort: s.leadEffort,
+    agents.push({ id: lid, sid: s.sessionId, lead: true, depth: 0, description: name, done: s.done, cost: s.leadCost, totals: own, skills: s.leadSkills, models: s.leadModels, effort: s.leadEffort, kind: s.kind, limits: s.limits,
       files: s.files || [], mtime: s.mtime, origin: s.origin, context: s.context, lastPrompt: s.lastPrompt });
     const seen = new Set();
     const walk = (p, depth) => s.agents.filter((a) => a.parent === p && !seen.has(a.id)).forEach((a) => {

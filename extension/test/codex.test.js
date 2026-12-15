@@ -104,3 +104,16 @@ test('codex: FileChange (apply_patch appelé depuis exec) fait foi, chemins comp
   ].join('\n'));
   assert.deepEqual(parseCodex(f).files, ['C:\\p\\a.txt']);
 });
+
+test('codex: quotas de l\'abonnement (rate_limits) au format de la status line, portés par la carte', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-cx-')), f = path.join(d, 'rl.jsonl');
+  const rl = (t, p) => line(t, 'event_msg', { type: 'token_count', info: null, rate_limits: { primary: { used_percent: p, window_minutes: 300, resets_at: 1797384232 }, secondary: { used_percent: 1, window_minutes: 10080, resets_at: 1797971032 } } });
+  fs.writeFileSync(f, [line('2026-01-01T10:00:00Z', 'session_meta', { id: 'rl' }), rl('2026-01-01T10:00:01Z', 3), rl('2026-01-01T10:00:02Z', 7),
+    line('2026-01-01T10:00:03Z', 'event_msg', { type: 'token_count', rate_limits: {} })].join('\n'));
+  const s = parseCodex(f);
+  assert.deepStrictEqual(s.limits, { at: Date.parse('2026-01-01T10:00:02Z'), five_hour: { used_percentage: 7, resets_at: 1797384232 }, seven_day: { used_percentage: 1, resets_at: 1797971032 } });
+  assert.strictEqual(s.requests, 0); // relevé sans usage : pas une requête
+  const m = mergeSessions([{ ...s, mtime: 1 }]);
+  assert.strictEqual(m.agents[0].kind, 'codex');
+  assert.strictEqual(m.agents[0].limits.five_hour.used_percentage, 7);
+});
