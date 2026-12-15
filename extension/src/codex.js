@@ -47,7 +47,7 @@ function findCodexSessions(home, cwd, within = 0) {
 // Rollout → forme de session de transcript.js. Les compteurs token_count sont cumulatifs : le dernier gagne.
 // input_tokens inclut cached_input_tokens (on les sépare) ; output_tokens inclut le raisonnement.
 function parseCodex(file) {
-  const events = [], byId = new Map();
+  const files = [], changed = [], events = [], byId = new Map();
   let sessionId = null, parent = null, nickname = '', start = '', model = 'unknown', usage = null, context = 0, lastPrompt = '', done = false, requests = 0, conv = 0, tool = 0;
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch { text = ''; }
@@ -65,11 +65,21 @@ function parseCodex(file) {
       else if (p.type === 'task_complete' || p.type === 'turn_aborted') done = true;
       else if (p.type === 'user_message' && p.message) { lastPrompt = p.message; conv += p.message.length; events.push({ t, tool: 'prompt', detail: p.message.slice(0, 20000), tok: p.message.length }); }
       else if (p.type === 'agent_message' && p.message?.trim()) { conv += p.message.length; events.push({ t, tool: 'texte', detail: p.message.trim().slice(0, 400), tok: p.message.length }); }
+      // Écriture réussie (apply_patch direct ou appelé depuis l'outil exec) : chemins complets, dans changes.
+      else if (p.type === 'item_completed' && p.item?.type === 'FileChange' && p.item.status === 'completed') changed.push(...Object.keys(p.item.changes || {}));
       else if (p.type === 'token_count' && p.info?.total_token_usage) { usage = p.info.total_token_usage; context = p.info.last_token_usage?.input_tokens || context; requests++; }
     } else if (e.type === 'response_item') {
       if (p.type === 'function_call' || p.type === 'custom_tool_call') {
         const raw = p.arguments ?? p.input ?? '';
-        let a = {}; try { a = JSON.parse(raw); } catch { /* custom_tool_call : code brut */ }
+        let a = raw;
+        if (typeof raw === 'string') { try { a = JSON.parse(raw) ?? {}; } catch { /* custom_tool_call : code brut */ } }
+        if (p.name === 'apply_patch') {
+          const patch = typeof a === 'string' ? a : a.patch || a.input;
+          if (typeof patch === 'string') for (const m of patch.matchAll(/^\*\*\* (?:Update|Add|Delete) File:[ \t]*(.+)$/gm)) files.push(m[1].trim());
+        } else if (/^(write_?file|edit_?file|write|edit|multi_?edit|replace)$/i.test(p.name)) {
+          const f = a.file_path || a.path || a.absolute_path || a.filePath;
+          if (typeof f === 'string' && f) files.push(f);
+        }
         const ev = { t, tool: p.name || 'outil', detail: String(a.cmd || a.command || (typeof raw === 'string' ? raw : '')).slice(0, 140), tok: len(raw) };
         conv += ev.tok; events.push(ev); if (p.call_id) byId.set(p.call_id, ev);
       } else if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
@@ -81,7 +91,7 @@ function parseCodex(file) {
   const u = usage || {}, cached = u.cached_input_tokens || 0;
   const totals = { input: Math.max(0, (u.input_tokens || 0) - cached), output: u.output_tokens || 0, cacheRead: cached, cacheWrite: u.cache_write_input_tokens || 0 };
   const usd = usage ? cost(model, { input_tokens: totals.input, output_tokens: totals.output, cache_read_input_tokens: cached, cache_creation_input_tokens: totals.cacheWrite }) : 0;
-  return { sessionId: sessionId || path.basename(file, '.jsonl'), start, kind: 'codex', parent, nickname, totals, byModel: usage ? { [model]: { ...totals } } : {}, agents: [], skills: [], leadSkills: [], leadModels: usage ? [model] : [],
+  return { sessionId: sessionId || path.basename(file, '.jsonl'), start, kind: 'codex', parent, nickname, totals, byModel: usage ? { [model]: { ...totals } } : {}, agents: [], files: [...new Set((changed.length ? changed : files).reverse())].slice(0, 50), skills: [], leadSkills: [], leadModels: usage ? [model] : [],
     leadCost: usd ?? 0, boot: [], todos: [], requests, context, lastPrompt, done, cost: usd ?? 0, priced: usd !== null,
     origin: { idx: 0, mem: 0, mcp: 0, skill: 0, tool: Math.round(tool / 3.5), conv: Math.round(conv / 3.5) }, events: events.reverse().slice(0, 300) };
 }

@@ -7,6 +7,15 @@ const { findGeminiSessions, parseGemini } = require('../src/gemini');
 
 const jl = (...l) => l.map((e) => JSON.stringify(e)).join('\n') + '\n';
 
+test('gemini: files conserve les écritures après rejeu', () => {
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-gem-')), 's.jsonl');
+  fs.writeFileSync(f, jl({ id: 'g', type: 'gemini', toolCalls: [
+    { name: 'write_file', args: { file_path: '/a' } }, { name: 'replace', args: { absolute_path: '/b' } },
+    { name: 'edit', args: { path: '/a' } }, { name: 'read_file', args: { path: '/c' } },
+  ] }, { id: 'x', type: 'gemini', toolCalls: [{ name: 'write_file', args: { path: '/d' } }] }, { $rewindTo: 'x' }));
+  assert.deepEqual(parseGemini(f).files, ['/a', '/b']);
+});
+
 test('gemini: projet trouvé, journal rejoué, sessions vides marquées, sous-agent rattaché', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-gem-'));
   const cwd = '/x/mon-projet', chats = path.join(home, '.gemini', 'tmp', 'mon-projet', 'chats');

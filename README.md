@@ -49,12 +49,12 @@ Tout est retiré par `Vigie: Retirer le routeur et la status line` ou à la dés
 
 ## Messagerie entre agents
 
-Vigie fait tourner un petit serveur MCP local (`127.0.0.1:47321`, protégé par un jeton dans `~/.claude/vigie/`) et le déclare à Claude Code, Codex et Gemini. Chaque agent y gagne quatre outils :
+Vigie fait tourner un petit serveur MCP local (`127.0.0.1:47321`, protégé par un jeton dans `~/.claude/vigie/`) et le déclare à Claude Code, Codex, Gemini et Antigravity. Chaque agent y gagne quatre outils :
 
-- `envoyer(de, a, message, projet)` : écrit à un agent nommé, ou à `tous` (les agents du même projet) ;
-- `lire(moi, projet)` : récupère ses nouveaux messages ;
+- `envoyer(de, a, message, projet)` : écrit à un agent nommé, à `tous` (les agents du même projet) ou à `humain` (notification VS Code avec un bouton Répondre) ; la réponse dit si le destinataire attendait et a reçu le message, ou s'il faut le lancer ;
+- `lire(moi, projet, historique?)` : récupère ses nouveaux messages ; avec `historique: N`, relit les N derniers échanges du projet sans rien consommer (utile à un agent qui démarre) ;
 - `attendre(moi, projet, secondes)` : attend une réponse et la renvoie dès qu'elle arrive (50 s au plus ; l'agent le rappelle tant qu'elle n'est pas venue) ;
-- `qui()` : liste les agents vus et leur dernière activité.
+- `qui(projet?)` : liste les agents (du projet) avec leur dernière activité et `en_ecoute` (en train d'attendre un message).
 
 `projet` est le dossier de travail de l'agent : le panneau n'affiche que les messages du projet ouvert. Les anciens messages sans projet y apparaissent quand le nom de l'agent contient celui du dossier.
 
@@ -66,6 +66,8 @@ Exemple : « Demande à codex-mon-site une relecture de la page contact, puis at
 curl -s http://127.0.0.1:47321/mcp -H "Authorization: Bearer $(cat ~/.claude/vigie/mcp-token)" -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"envoyer","arguments":{"de":"script","a":"tous","message":"build OK","projet":"'"$PWD"'"}}}'
 ```
+
+**Un agent lance les autres.** Les consignes MCP (reprises dans `~/.codex/AGENTS.md` et `~/.gemini/GEMINI.md`) donnent à l'agent sollicité les commandes pour lancer un autre CLI avec son propre niveau d'effort et le droit d'écrire dans le projet : `codex exec --skip-git-repo-check -s workspace-write`, `claude --permission-mode acceptEdits --allowedTools mcp__vigie -p`, `agy --mode accept-edits -p`, `gemini --approval-mode auto_edit -p`. En mode non interactif, Codex et Antigravity refusent d'office les outils MCP qu'ils ne peuvent pas faire valider : Vigie pré-autorise donc **ses seuls outils** (`default_tools_approval_mode = "approve"` dans le bloc `[mcp_servers.vigie]` de `~/.codex/config.toml`, règle `mcp(vigie/*)` dans `~/.gemini/antigravity-cli/settings.json`), retirés à la désinstallation.
 
 Les messages sont dans `~/.claude/vigie/mailbox.jsonl` (les 1 000 derniers sont gardés au-delà de 2 Mo). Ce qu'un agent écrit arrive tel quel dans le contexte d'un autre : ne branche dessus que des agents à qui tu fais confiance.
 

@@ -7,6 +7,26 @@ const { capPerAgent, dropCleared, parseSession, mergeSessions, findSessions, fin
 
 const proj = path.join(__dirname, 'fixtures', 'proj');
 
+// Lien de fichier : Windows sans mode développeur le refuse (EPERM) → test sauté, pas en échec.
+function fileLink(t, target, p) {
+  try { fs.symlinkSync(target, p); return true; } catch (e) { if (e.code !== 'EPERM') throw e; t.skip('liens de fichiers interdits sur ce Windows'); return false; }
+}
+
+test('files : chemins complets par agent, 50 dernières écritures distinctes', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-files-')), sub = path.join(d, 's', 'subagents');
+  fs.mkdirSync(sub, { recursive: true });
+  const msg = (...content) => JSON.stringify({ type: 'assistant', message: { content } });
+  const call = (name, file_path) => ({ type: 'tool_use', name, input: { file_path } });
+  const long = '/p/' + 'a'.repeat(150) + '.js', file = path.join(d, 's.jsonl');
+  fs.writeFileSync(file, msg(call('Write', long), call('MultiEdit', '/b'), call('Edit', long), call('Read', '/c'),
+    { type: 'tool_use', name: 'NotebookEdit', input: { notebook_path: '/n.ipynb' } }));
+  fs.writeFileSync(path.join(sub, 'agent-k.jsonl'), msg(...Array.from({ length: 51 }, (_, i) => call('Write', '/' + i))));
+  const m = mergeSessions([parseSession(file)]);
+  assert.deepEqual(m.agents[0].files, ['/n.ipynb', long, '/b']);
+  assert.deepEqual(m.agents[1].files, Array.from({ length: 50 }, (_, i) => '/' + (50 - i)));
+  assert.equal(m.events.find((e) => e.tool === 'Edit').detail, long.slice(0, 140));
+});
+
 test('fixture: dédoublonnage, ligne malformée, sous-agent', () => {
   const s = parseSession(path.join(proj, 's1.jsonl'));
   assert.equal(s.sessionId, 's1');
@@ -131,12 +151,12 @@ test('transcript abîmé : ligne null, blocs null, pas de plantage', () => {
   assert.equal(s.requests, 1);
 });
 
-test('sous-agents : lien cassé ignoré, aid + skill portés par les événements', () => {
+test('sous-agents : lien cassé ignoré, aid + skill portés par les événements', (t) => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-'));
   const f = path.join(d, 's.jsonl'), sub = path.join(d, 's', 'subagents');
   fs.mkdirSync(sub, { recursive: true });
   fs.writeFileSync(f, JSON.stringify({ type: 'user', timestamp: '2026-01-01T00:00:00Z', message: { role: 'user', content: 'go' } }));
-  fs.symlinkSync(path.join(d, 'absent.jsonl'), path.join(sub, 'agent-ko.jsonl'));
+  if (!fileLink(t, path.join(d, 'absent.jsonl'), path.join(sub, 'agent-ko.jsonl'))) return;
   fs.writeFileSync(path.join(sub, 'agent-abc.jsonl'), JSON.stringify({ type: 'assistant', timestamp: '2026-01-01T00:00:01Z',
     message: { id: 'm1', model: 'claude-a', usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'u1', name: 'Skill', input: { skill: 'ponytail' } }] } }));
   fs.writeFileSync(path.join(sub, 'agent-abc.meta.json'), JSON.stringify({ description: 'Explore' }));
@@ -186,12 +206,12 @@ test('limites via /usage : fenêtres renseignées seulement, format status line'
   assert.equal(fromOauth(null), null);
 });
 
-test('listSkills : un SKILL.md de projet en lien hors du dossier des skills est ignoré', () => {
+test('listSkills : un SKILL.md de projet en lien hors du dossier des skills est ignoré', (t) => {
   const w = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-ln-'));
   fs.writeFileSync(path.join(w, 'secret'), 'TOP SECRET');
   for (const n of ['ok', 'piege']) fs.mkdirSync(path.join(w, 'proj/.claude/skills', n), { recursive: true });
   fs.writeFileSync(path.join(w, 'proj/.claude/skills/ok/SKILL.md'), '---\nname: ok\n---\n');
-  fs.symlinkSync(path.join(w, 'secret'), path.join(w, 'proj/.claude/skills/piege/SKILL.md'));
+  if (!fileLink(t, path.join(w, 'secret'), path.join(w, 'proj/.claude/skills/piege/SKILL.md'))) return;
   const names = listSkills(path.join(w, 'home'), path.join(w, 'proj')).map((k) => k.name);
   fs.rmSync(w, { recursive: true });
   assert.deepEqual(names, ['ok']);

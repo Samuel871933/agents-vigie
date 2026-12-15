@@ -4,7 +4,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { buildExport, exportConfig } = require('../src/exportconfig');
+const { buildExport, exportConfig, TAR } = require('../src/exportconfig');
+// Chemin absolu : avec le PATH réduit du test, Windows ne trouverait plus bash (Git Bash).
+const BASH = process.platform === 'win32' ? require('child_process').execFileSync('where', ['bash']).toString().split(/\r?\n/)[0] : 'bash';
 
 function fakeHome() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-exp-'));
@@ -16,8 +18,9 @@ function fakeHome() {
   w('skills/.trash/x/SKILL.md', 'x');
   w('skills/synced/y/SKILL.md', 'y');
   fs.writeFileSync(path.join(home, 'secret.txt'), 'clé');
-  fs.symlinkSync(home, path.join(c, 'skills/home'));
-  fs.symlinkSync(path.join(c, 'skills/a'), path.join(c, 'skills/lien'));
+  // junction : lien de dossier permis sous Windows sans mode développeur (ignoré ailleurs).
+  fs.symlinkSync(home, path.join(c, 'skills/home'), 'junction');
+  fs.symlinkSync(path.join(c, 'skills/a'), path.join(c, 'skills/lien'), 'junction');
   w('plugins/installed_plugins.json', JSON.stringify({ plugins: { 'p@m': [{ version: '1.0', gitCommitSha: 'c1' }] } }));
   w('plugins/known_marketplaces.json', JSON.stringify({ m: { source: { source: 'git', url: 'https://g/m.git' } }, loc: { source: { source: 'directory', path: '/x' } } }));
   const H = home.replace(/[^a-zA-Z0-9]/g, '-');
@@ -50,17 +53,19 @@ test('install.sh remet les chemins de la nouvelle machine et sauvegarde ce qu\'i
   const { home } = fakeHome(), tgz = path.join(home, 'cfg.tar.gz');
   exportConfig(home, tgz, {});
   const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-dst-'));
-  execFileSync('tar', ['-xzf', tgz, '-C', dest]);
+  execFileSync(TAR, ['-xzf', tgz, '-C', dest]);
   const c2 = path.join(dest, '.claude');
   fs.mkdirSync(c2);
   fs.writeFileSync(path.join(c2, 'CLAUDE.md'), 'ancien');
   let code = 0;
-  try { execFileSync('bash', [path.join(dest, 'cfg', 'install.sh')], { env: { HOME: dest, PATH: '/usr/bin:/bin' }, stdio: 'pipe' }); } catch (e) { code = e.status; }
+  try { execFileSync(BASH, [path.join(dest, 'cfg', 'install.sh')], { env: { HOME: dest, PATH: '/usr/bin:/bin' }, stdio: 'pipe' }); } catch (e) { code = e.status; }
   const claude = fs.readFileSync(path.join(c2, 'CLAUDE.md'), 'utf8');
   const bak = fs.readdirSync(c2).find((f) => f.startsWith('backup-import-'));
   const skill = fs.existsSync(path.join(c2, 'skills/a/SKILL.md'));
   fs.rmSync(home, { recursive: true }); fs.rmSync(dest, { recursive: true });
   assert.equal(code, 1); // pas de CLI claude dans ce PATH : s'arrête avant les plugins
-  assert.equal(claude, `Règle : lire ${dest}/notes.md`);
+  // HOME tel que bash le voit (Git Bash le traduit en /tmp/… sous Windows).
+  const bh = execFileSync(BASH, ['-c', 'printf %s "$HOME"'], { env: { HOME: dest, PATH: '/usr/bin:/bin' } }).toString();
+  assert.equal(claude, `Règle : lire ${bh}/notes.md`);
   assert.ok(bak && skill);
 });

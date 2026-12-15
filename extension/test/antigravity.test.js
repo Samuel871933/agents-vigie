@@ -9,6 +9,16 @@ const mb = require('../src/mailbox');
 
 const jl = (...l) => l.map((e) => JSON.stringify(e)).join('\n') + '\n';
 
+test('antigravity: files décode TargetFile et ignore les lectures et chemins absents', () => {
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-agy-')), 's.jsonl');
+  fs.writeFileSync(f, jl({ type: 'PLANNER_RESPONSE', tool_calls: [
+    { name: 'write_to_file', args: { TargetFile: JSON.stringify('/a b') } },
+    { name: 'multi_replace_file_content', args: { TargetFile: '/b' } },
+    { name: 'edit', args: { Path: '/a b' } }, { name: 'view_file', args: { Path: '/c' } }, { name: 'write_file' },
+  ] }));
+  assert.deepEqual(parseAntigravity(f).files, ['/a b', '/b']);
+});
+
 test('antigravity: projet trouvé via conversation_summaries.db, transcript analysé, sous-agent rattaché', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-agy-'));
   const cwd = path.join(home, 'mon-projet');

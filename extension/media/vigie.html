@@ -141,6 +141,17 @@
   body.v-live .agent.run{background:color-mix(in srgb,var(--a) 9%,var(--panel));border-color:color-mix(in srgb,var(--a) 55%,var(--line))}
   body.v-live .agent .now{font-size:11.5px}
   .lim-old .lim{opacity:.5}
+  /* Questions adressées à l'humain */
+  #attn:empty{display:none}
+  #attn{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,var(--panel))}
+  #attn .sub span:first-child{color:var(--acc-txt);font-weight:600}
+  .attn-i{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
+  .attn-h{display:flex;justify-content:space-between;gap:8px;font:600 11.5px var(--mono);color:var(--acc)}
+  .attn-h time{font-weight:400;color:var(--mute)}
+  .attn-i p{margin:4px 0 6px;white-space:pre-wrap;word-break:break-word;color:var(--txt)}
+  .attn-r{display:flex;gap:6px}
+  .attn-r input{flex:1;min-width:0;font:12px var(--mono);color:var(--txt);background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:4px 8px}
+  .attn-r input:focus{outline:1px solid var(--acc)}
   /* Messages entre agents */
   #mail:empty{display:none}
   body.v-live #mail{max-height:300px;overflow-y:auto;scrollbar-gutter:stable;padding-right:4px}
@@ -184,6 +195,10 @@
   .agent.run .now{color:var(--acc-txt)}
   .sks{grid-column:2/4;display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
   .sks span{font:10.5px var(--mono);border:1px solid var(--line);border-radius:4px;padding:0 6px;color:var(--mute)}
+  .fls{grid-column:2/4;display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+  .fls button{font:10.5px var(--mono);border:1px dashed var(--line);border-radius:4px;padding:0 6px;color:var(--mute);background:none;cursor:pointer}
+  .fls button:hover{color:var(--txt);border-color:var(--a)}
+  .fls button.clash{border-style:solid;border-color:var(--acc);color:var(--acc-txt)}
   .sks span.on{border-color:var(--a);color:var(--status);background:var(--a)}
   .task{display:flex;gap:8px;align-items:flex-start;padding:3px 0;font-size:12px}
   .task .b{width:13px;height:13px;border:1.5px solid var(--mute);border-radius:3px;flex:none;margin-top:2px}
@@ -265,6 +280,7 @@
 <div id="live-v">
   <div class="top"><span class="pill" id="state">aucune session</span><span id="models"></span><span class="sp"></span>
     <button id="export" title="Exporter la config Claude (CLAUDE.md, skills, agents, plugins, routage Vigie) dans une archive à réinstaller ailleurs">⤓ Exporter ma config</button><button id="web" title="Ouvrir ce dashboard dans le navigateur (mis à jour en direct)">Navigateur ↗</button><button id="term" title="Aller au chat Claude Code">Chat Claude</button><button id="cterm" title="Lancer claude dans un terminal">Terminal Claude</button><span id="agentBtns" style="display:contents"></span><button id="refresh" title="Rafraîchir">↻</button></div>
+  <div class="card" id="attn"></div>
   <div class="card" id="c-tok">
     <div class="sub"><span title="Entrée + écriture en cache + sortie, sans le cache relu">Tokens de la session (hors cache relu)</span><span id="req"></span></div>
     <div class="big" id="tok">0</div>
@@ -351,6 +367,9 @@ $('agentBtns').onclick = (e) => { const b = e.target.closest('button'); if (b) v
 $('web').onclick = () => vscode.postMessage('browser');
 $('export').onclick = () => (vscode.web ? location.assign('/export' + location.search) : vscode.postMessage('export'));
 $('refresh').onclick = () => vscode.postMessage('refresh');
+const sendReply = (inp) => { const text = inp?.value.trim(); if (!text) return; inp.value = ''; vscode.postMessage({ reply: { to: inp.dataset.to, text, project: inp.dataset.proj || undefined } }); };
+$('attn').onclick = (e) => { if (e.target.dataset.send !== undefined) sendReply(e.target.closest('.attn-r')?.querySelector('input')); };
+$('attn').onkeydown = (e) => { if (e.key === 'Enter' && e.target.matches('input[data-to]')) { e.preventDefault(); sendReply(e.target); } };
 let pOpen = false; const evOpen = new Set(); // dépliés : survivent aux rafraîchissements
 $('route').onclick = (e) => { if (e.target.id === 'install') vscode.postMessage('install'); if (e.target.id === 'pmore') { pOpen = !pOpen; render(); } };
 $('tl').onclick = (e) => { const r = e.target.closest('.ev.pr'); if (!r || getSelection().toString()) return; const k = r.dataset.k; evOpen.has(k) ? evOpen.delete(k) : evOpen.add(k); r.classList.toggle('open'); };
@@ -369,7 +388,7 @@ $('tree').onmouseover = (e) => hover({ a: null, s: e.target.closest('.node')?.da
 $('agents').onmouseover = (e) => hover({ a: e.target.closest('.agent')?.dataset.a || null, s: null });
 $('tree').onmouseleave = $('agents').onmouseleave = () => hover({ a: null, s: null });
 // pointerdown, pas click : un rendu (nouvel état reçu) entre appui et relâchement remplace la carte et le click se perd.
-$('agents').onpointerdown = (e) => { if (e.target.dataset.hide) return vscode.postMessage({ hide: e.target.dataset.hide }); const r = !e.button && e.target.closest('.agent'); if (r) { focus = focus === r.dataset.a ? 'tous' : r.dataset.a; vscode.postMessage({ focus }); render(); if (vscode.web && focus !== 'tous') $('tl-v').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }; // 2e clic : désélectionne
+$('agents').onpointerdown = (e) => { if (e.target.dataset.file) return vscode.postMessage({ open: e.target.dataset.file }); if (e.target.dataset.hide) return vscode.postMessage({ hide: e.target.dataset.hide }); const r = !e.button && e.target.closest('.agent'); if (r) { focus = focus === r.dataset.a ? 'tous' : r.dataset.a; vscode.postMessage({ focus }); render(); if (vscode.web && focus !== 'tous') $('tl-v').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }; // 2e clic : désélectionne
 $('ttabs').onpointerdown = (e) => { const b = !e.button && e.target.closest('.ttab'); if (b) { focus = b.dataset.a; render(); } };
 const usd = (n) => (n < 0.01 ? '< 0,01' : n.toFixed(2).replace('.', ',')) + ' $';
 // Origines du contexte (estimées par la taille des pièces jointes du transcript), le reste = prompt système + outils.
@@ -379,7 +398,7 @@ const OR = [['sys', 'Prompt système + outils', '--c1'], ['mem', 'CLAUDE.md / m�
 // Agents en arbre (transcript.js mergeSessions) : chaque conversation est un lead suivi de ses sous-agents ; couleur, dernier outil, dernière skill.
 function agentsOf({ session: s, now }) {
   if (!s) return [];
-  const list = s.agents.map((a) => ({ id: a.id, sid: a.sid, lead: !!a.lead, depth: a.depth || 0, parent: a.parent, name: a.description || a.id, models: a.models || [], tok: sum(a.totals), cost: a.cost, origin: a.origin, context: a.context, skills: a.skills || [], mtime: a.mtime, done: a.done, lastPrompt: a.lastPrompt }));
+  const list = s.agents.map((a) => ({ id: a.id, sid: a.sid, lead: !!a.lead, depth: a.depth || 0, parent: a.parent, name: a.description || a.id, models: a.models || [], tok: sum(a.totals), cost: a.cost, origin: a.origin, context: a.context, skills: a.skills || [], files: a.files || [], mtime: a.mtime, done: a.done, lastPrompt: a.lastPrompt }));
   const names = Object.fromEntries(list.map((a) => [a.id, a.name]));
   list.forEach((a, i) => {
     a.up = names[a.parent] || '';
@@ -459,6 +478,27 @@ function renderSkills(d, agents) {
     (loose.length ? `<div class="loose">${loose.length} skill${loose.length > 1 ? 's' : ''} hors catégorie<button id="classify" title="Copie un prompt qui demande à Claude de les ranger dans vigie-routing.json, puis ouvre le chat">Classer avec Claude</button></div>` : '') + l2.join('');
 }
 
+// Questions adressées à « humain » sans réponse : chaque réponse de « humain » à un agent clôt sa plus ancienne question ouverte.
+let attnSig = '';
+function renderAttn(d) {
+  const ms = d.mail?.messages || [];
+  const open = new Map();
+  for (const x of ms) { if (x.to === 'humain' && x.from !== 'humain') (open.get(x.from) || open.set(x.from, []).get(x.from)).push(x); else if (x.from === 'humain') open.get(x.to)?.shift(); }
+  const pending = [...open.values()].flat().sort((a, b) => (a.t < b.t ? -1 : 1));
+  const sig = pending.map((x) => `${x.t}|${x.from}|${x.text}`).join('\n');
+  if (sig === attnSig) return;
+  const drafts = Object.fromEntries([...$('attn').querySelectorAll('input[data-k]')].map((el) => [el.dataset.k, el.value]));
+  attnSig = sig;
+  if (!pending.length) { $('attn').innerHTML = ''; return; }
+  $('attn').innerHTML = `<div class="sub"><span>À ton attention</span><span>${pending.length} question${pending.length > 1 ? 's' : ''}</span></div>` +
+    pending.map((x) => {
+      const k = `${x.t}|${x.from}`;
+      return `<div class="attn-i"><div class="attn-h"><b>${esc(x.from)}</b><time>${esc(new Date(Date.parse(x.t) || 0).toTimeString().slice(0, 5))}</time></div>` +
+        `<p>${esc(x.text)}</p>` +
+        `<div class="attn-r"><input data-k="${esc(k)}" data-to="${esc(x.from)}" data-proj="${esc(x.project || '')}" placeholder="Répondre à ${esc(x.from)}…" value="${esc(drafts[k] || '')}"><button class="btn" data-send="">Envoyer</button></div></div>`;
+    }).join('');
+}
+
 // Messagerie entre agents (d.mail, absent = ancien backend). Récence calculée au rendu (pas de timer) ; les nouveaux messages clignotent une fois.
 let seenMail = null;
 function renderMail(d) {
@@ -511,11 +551,18 @@ function renderLive(d, agents) {
   $('cost').title = 'Équivalent tarif API Anthropic (pas la facture d\'un abonnement Claude)';
 
   $('nag').textContent = agents.filter((a) => a.run).length + ' actif(s)';
+  // Fichier écrit par au moins deux agents actifs : risque d'écrasement mutuel.
+  // Clé commune : / partout, relatif rattaché au projet, casse ignorée (Windows) ; un agent compte une fois par fichier.
+  const key = (p) => { let q = p.replace(/\\/g, '/'); if (d.project && !/^([a-zA-Z]:)?\//.test(q)) q = d.project.replace(/\\/g, '/').replace(/\/$/, '') + '/' + q.replace(/^\.\//, ''); return q.toLowerCase(); };
+  const owners = new Map(); agents.filter((a) => a.run).forEach((a) => new Set(a.files.map(key)).forEach((k) => owners.set(k, (owners.get(k) || 0) + 1)));
+  const rel = (p) => (d.project && p.toLowerCase().startsWith(d.project.toLowerCase()) ? p.slice(d.project.length).replace(/^[\\/]+/, '') : p);
+  const fls = (a) => !a.files.length ? '' : `<div class="fls">${a.files.slice(0, 6).map((p) => { const x = owners.get(key(p)) > 1; return `<button class="${x ? 'clash' : ''}" data-file="${esc(p)}" title="${esc(p)}${x ? '\n⚠ modifié aussi par un autre agent actif' : ''}\nClic : voir le diff">${x ? '⚠ ' : ''}${esc(rel(p).split(/[\\/]/).pop())}</button>`; }).join('')}${a.files.length > 6 ? `<em>+${a.files.length - 6}</em>` : ''}</div>`;
   $('agents').innerHTML = agents.map((a) => `<div class="agent${a.run ? ' run' : ''}${focus === a.name ? ' sel' : ''}${hov.a === a.name || (hov.s && a.skills.includes(hov.s)) ? ' lit' : ''}" data-a="${esc(a.name)}" data-k="${esc(a.skills.join('\n'))}" style="--a:var(${a.color});margin-left:${Math.min(a.depth, 4) * 18}px" title="${a.up ? `Sous-agent de ${esc(a.up)}. ` : ''}Clic : son terminal (Chronologie)"><span class="st"></span><b title="${esc(a.name)}">${a.depth ? '<span class="up">↳</span>' : ''}${esc(a.name)}</b>` +
     `<span class="meta">${esc(a.models.map(short).join('/') || '?')} · <span title="Tokens cumulés sur toutes ses requêtes (hors cache relu), pas la taille de son contexte">${fmt(a.tok)} cumulés</span> · <span class="usd">${usd(a.cost || 0)}</span>${a.sid && !a.run && !vscode.web ? `<button class="hide" data-hide="${esc(a.sid)}" title="Masquer cette conversation et ses sous-agents (elle revient si elle reprend)" aria-label="Masquer ${esc(a.name)}">✕</button>` : ''}</span>` +
     `<span class="now" title="${a.last ? esc(`${a.last.tool}(${a.last.detail})`) : ''}">${a.last ? esc(`${a.last.tool}(${a.last.detail})`) : 'pas encore lancé'}${a.run ? '' : ' · terminé'}</span>` +
-    `<div class="sks">${a.skills.length ? a.skills.map((k) => `<span class="${a.cur === k ? 'on' : ''}">${esc(k.replace(/^[^:]+:/, ''))}</span>`).join('') : '<em>aucune skill</em>'}</div></div>`).join('') || '<div class="empty">—</div>';
+    `<div class="sks">${a.skills.length ? a.skills.map((k) => `<span class="${a.cur === k ? 'on' : ''}">${esc(k.replace(/^[^:]+:/, ''))}</span>`).join('') : '<em>aucune skill</em>'}</div>${fls(a)}</div>`).join('') || '<div class="empty">—</div>';
 
+  renderAttn(d);
   renderMail(d);
 
   const todos = s?.todos || [], done = todos.filter((x) => x.status === 'completed').length;

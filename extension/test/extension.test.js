@@ -39,7 +39,7 @@ const vscode = {
 };
 const load = Module._load;
 Module._load = function (req, ...rest) { return req === 'vscode' ? vscode : load.call(this, req, ...rest); };
-const { activate } = require('../src/extension');
+const { activate, turnNotifier, humanNotifier } = require('../src/extension');
 const ctx = { subscriptions: [], globalState: { get: () => undefined, update() {} }, extensionPath: path.join(__dirname, '..') };
 activate(ctx);
 
@@ -149,5 +149,40 @@ test('navigateur : 127.0.0.1 seulement, jeton et Host exigés, page live + flux 
   assert.deepEqual(await (await act('terminal')).json(), []);
   assert.deepEqual(await (await act({ raw: 'perso' })).json(), []);
   assert.deepEqual((await (await act({ test: { prompt: 'x' }, raw: 'perso', chat: 'codex' })).json()).map((x) => Object.keys(x)), [['tested']]); // clé passagère ignorée
+  // Réponse à un agent depuis le navigateur (liste blanche 'reply')
+  assert.equal((await act({ reply: { to: 'claude-a', text: 'oui' } })).status, 200);
+  assert.deepEqual(require('../src/mailbox').read(home, 'claude-a', cwd).map((m) => [m.from, m.text]), [['humain', 'oui']]);
   ctx.subscriptions.forEach((x) => x.dispose?.());
+});
+
+test('turnNotifier : leads seulement, pas au 1er chargement, dédupliqué par tour, silencieux si focus', () => {
+  const check = turnNotifier();
+  const lead = (done, out = 10, req) => ({ sid: 's1', lead: true, description: 'lead', done, totals: { input: 100, output: out, cacheWrite: 0 }, ...(req !== undefined && { requests: req }) });
+  const sub = (done) => ({ id: 'a1', sid: 'sub1', lead: false, description: 'sous-agent', done, totals: { input: 10, output: 5, cacheWrite: 0 } });
+  // 1er chargement : aucune notification même si déjà fini et hors focus
+  assert.deepEqual(check([lead(true), sub(false)], false), []);
+  // Lead repart puis finit hors focus → 1 notification ; sous-agent ignoré
+  assert.deepEqual(check([lead(false, 10), sub(false)], false), []);
+  assert.deepEqual(check([lead(true, 20), sub(true)], false), ['lead']);
+  // Même tour (y compris vacillement done false → true sans nouvelle activité) : dédupliqué
+  assert.deepEqual(check([lead(true, 20)], false), []);
+  assert.deepEqual(check([lead(false, 20)], false), []);
+  assert.deepEqual(check([lead(true, 20)], false), []);
+  // Nouveau tour (nouveaux tokens) : notifié de nouveau hors focus
+  assert.deepEqual(check([lead(false, 20)], false), []);
+  assert.deepEqual(check([lead(true, 45)], false), ['lead']);
+  // Fenêtre avec focus : aucune notification
+  assert.deepEqual(check([lead(false, 45)], true), []);
+  assert.deepEqual(check([lead(true, 80)], true), []);
+});
+
+test('humanNotifier : pas au 1er chargement, nouveaux messages à humain dédupliqués', () => {
+  const check = humanNotifier();
+  const m1 = { t: '2026-01-01T10:00:00Z', from: 'claude-a', to: 'humain', text: 'ancien' };
+  const m2 = { t: '2026-01-01T10:01:00Z', from: 'codex-b', to: 'humain', text: 'question ?' };
+  const m3 = { t: '2026-01-01T10:02:00Z', from: 'humain', to: 'codex-b', text: 'réponse' };
+  const m4 = { t: '2026-01-01T10:03:00Z', from: 'claude-a', to: 'codex-b', text: 'entre agents' };
+  assert.deepEqual(check([m1]), []); // 1er chargement ignoré
+  assert.deepEqual(check([m1, m2, m3, m4]).map((m) => m.text), ['question ?']);
+  assert.deepEqual(check([m1, m2, m3, m4]), []); // dédupliqué
 });

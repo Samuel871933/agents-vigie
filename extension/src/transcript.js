@@ -28,7 +28,7 @@ const ROUTED = /<skill name=\\?"(\w[\w:.-]*)\\?" source=\\?"vigie-routing\\?">[\
 function parseFile(file) {
   const msgs = new Map(); // message.id -> { model, usage }
   const skills = new Set();
-  const events = [];
+  const files = [], events = [];
   let todos = [], sessionId = null, start = '', anon = 0, context = 0, lastPrompt = '', done = false, handedBack = false, cleared = ''; // done : tour terminé (réponse finale ou interruption)
   const origin = { idx: 0, mem: 0, mcp: 0, skill: 0, tool: 0, conv: 0 }; // caractères, convertis en tokens plus bas
   const len = (x) => (typeof x === 'string' ? x.length : JSON.stringify(x ?? '').length);
@@ -87,6 +87,10 @@ function parseFile(file) {
       if (b.type !== 'tool_use') continue;
       origin.conv += len(b.input);
       const i = b.input || {};
+      if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(b.name)) {
+        const f = i.file_path || i.notebook_path;
+        if (typeof f === 'string' && f) files.push(f);
+      }
       const ev = { t: e.timestamp || '', tool: b.name, detail: String(i.skill || i.description || i.file_path || i.command || i.pattern || i.url || '').slice(0, 140), tok: len(b.input) };
       events.push(ev);
       if (b.id) byId.set(b.id, ev);
@@ -108,7 +112,7 @@ function parseFile(file) {
     add(totals, t);
     add(byModel[model] = byModel[model] || zero(), t);
   }
-  return { sessionId, start, spawns, totals, byModel, skills: [...skills], boot: [...boot.values()], todos, requests: msgs.size, events, context, lastPrompt, done, cleared,
+  return { sessionId, start, spawns, files: [...new Set(files.reverse())].slice(0, 50), totals, byModel, skills: [...skills], boot: [...boot.values()], todos, requests: msgs.size, events, context, lastPrompt, done, cleared,
     cost: usd, priced, origin: Object.fromEntries(Object.entries(origin).map(([k, v]) => [k, Math.round(v / 3.5)])) };
 }
 
@@ -132,7 +136,7 @@ function parseSession(file) {
     let mtime = 0; // fichier supprimé entre readdir et stat : on ne plante pas tout le panneau
     try { mtime = fs.statSync(path.join(subDir, n)).mtimeMs; } catch { /* disparu */ }
     usd += a.cost; priced = priced && a.priced;
-    agents.push({ id, description, spawnedBy, spawns: a.spawns, done: a.done, cost: a.cost, totals: a.totals, skills: a.skills, models: Object.keys(a.byModel), mtime, origin: a.origin, context: a.context, lastPrompt: a.lastPrompt });
+    agents.push({ id, description, spawnedBy, spawns: a.spawns, done: a.done, cost: a.cost, totals: a.totals, skills: a.skills, files: a.files, models: Object.keys(a.byModel), mtime, origin: a.origin, context: a.context, lastPrompt: a.lastPrompt });
     events.push(...a.events.map((e) => ({ ...e, agent: description || id, aid: id })));
     add(totals, a.totals);
     for (const [k, v] of Object.entries(a.byModel)) add(byModel[k] = byModel[k] || zero(), v);
@@ -143,7 +147,7 @@ function parseSession(file) {
   for (const a of agents) a.parent = (a.spawnedBy && agents.find((x) => x !== a && x.spawns.includes(a.spawnedBy))?.id) || 'lead';
   for (const a of agents) { delete a.spawns; delete a.spawnedBy; }
   events.sort((a, b) => (a.t < b.t ? 1 : -1));
-  return { sessionId, start: main.start, models: Object.keys(byModel), totals, byModel, agents, skills: [...skills], leadSkills: main.skills, leadModels: Object.keys(main.byModel), boot: main.boot, todos: main.todos, requests,
+  return { sessionId, start: main.start, files: main.files, models: Object.keys(byModel), totals, byModel, agents, skills: [...skills], leadSkills: main.skills, leadModels: Object.keys(main.byModel), boot: main.boot, todos: main.todos, requests,
     context: main.context, lastPrompt: main.lastPrompt, done: main.done, cleared: main.cleared, cost: usd, priced, leadCost: main.cost, origin: main.origin, events: capPerAgent(events) };
 }
 
@@ -172,7 +176,7 @@ function mergeSessions(list) {
   const children = (sid, pid, depth) => list.filter((c) => c.parent === sid && c !== list.find((x) => x.sessionId === sid)).forEach((c) => {
     const id = `cx:${c.sessionId}`, name = c.nickname || 'sous-agent codex';
     agents.push({ id, parent: pid, depth, description: name, done: c.done, cost: c.cost, totals: c.totals, skills: c.leadSkills, models: c.leadModels,
-      mtime: c.mtime, origin: c.origin, context: c.context, lastPrompt: c.lastPrompt });
+      files: c.files || [], mtime: c.mtime, origin: c.origin, context: c.context, lastPrompt: c.lastPrompt });
     events.push(...c.events.map((e) => ({ ...e, aid: id, agent: name })));
     sum(c); if (depth < 8) children(c.sessionId, id, depth + 1); // borne : parent_thread_id cyclique
   });
@@ -182,7 +186,7 @@ function mergeSessions(list) {
     const own = { ...s.totals };
     for (const a of s.agents) for (const k in own) own[k] -= a.totals[k];
     agents.push({ id: lid, sid: s.sessionId, lead: true, depth: 0, description: name, done: s.done, cost: s.leadCost, totals: own, skills: s.leadSkills, models: s.leadModels,
-      mtime: s.mtime, origin: s.origin, context: s.context, lastPrompt: s.lastPrompt });
+      files: s.files || [], mtime: s.mtime, origin: s.origin, context: s.context, lastPrompt: s.lastPrompt });
     const seen = new Set();
     const walk = (p, depth) => s.agents.filter((a) => a.parent === p && !seen.has(a.id)).forEach((a) => {
       seen.add(a.id); agents.push({ ...a, parent: p === 'lead' ? lid : p, depth }); walk(a.id, depth + 1);

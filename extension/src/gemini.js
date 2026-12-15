@@ -58,7 +58,7 @@ function parseGemini(file) {
   let raw = '';
   try { raw = fs.readFileSync(file, 'utf8'); } catch { /* disparu */ }
   const { head, messages } = replay(raw, file.endsWith('.json'));
-  const events = [], totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, byModel = {};
+  const files = [], events = [], totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, byModel = {};
   let model = 'unknown', context = 0, lastPrompt = '', requests = 0, conv = 0, tool = 0, mem = 0, usd = 0, priced = true;
   const len = (x) => (typeof x === 'string' ? x.length : JSON.stringify(x ?? '').length);
   for (const m of messages) {
@@ -77,6 +77,10 @@ function parseGemini(file) {
       if (s.trim()) { conv += s.length; events.push({ t, tool: 'texte', detail: s.trim().slice(0, 400), tok: s.length }); }
       for (const c of m.toolCalls || []) {
         const a = c.args || {}, n = len(c.result);
+        if (/^(write_file|replace|edit|edit_file|multi_edit)$/i.test(c.name)) {
+          const f = a.file_path || a.absolute_path || a.path || a.filePath;
+          if (typeof f === 'string' && f) files.push(f);
+        }
         tool += n;
         events.push({ t: c.timestamp || t, tool: c.name || 'outil', detail: String(a.command || a.file_path || a.absolute_path || a.path || a.pattern || a.query || c.description || '').slice(0, 140), tok: len(a) + n });
       }
@@ -95,7 +99,7 @@ function parseGemini(file) {
   return { sessionId: path.basename(file).replace(/\.jsonl?$/, ''), // Code Assist donne le même sessionId (« a2a-server ») à toutes ses sessions : le fichier distingue
     start: head.startTime || messages[0]?.timestamp || '', kind: 'gemini', parent, nickname: parent ? 'sous-agent gemini' : '',
     empty: !messages.some((m) => m.type === 'gemini') && !lastPrompt, // Code Assist crée des sessions de contexte seul, sans échange
-    totals, byModel, agents: [], skills: [], leadSkills: [], leadModels: Object.keys(byModel), leadCost: usd, boot: [], todos: [], requests, context, lastPrompt,
+    totals, byModel, agents: [], files: [...new Set(files.reverse())].slice(0, 50), skills: [], leadSkills: [], leadModels: Object.keys(byModel), leadCost: usd, boot: [], todos: [], requests, context, lastPrompt,
     done: !!last && last.type !== 'user' && !(last.toolCalls || []).some((c) => /^(scheduled|validating|executing|awaiting)/.test(c.status || '')),
     cost: usd, priced, origin: { idx: 0, mem: Math.round(mem / 3.5), mcp: 0, skill: 0, tool: Math.round(tool / 3.5), conv: Math.round(conv / 3.5) }, events: events.reverse().slice(0, 300) };
 }

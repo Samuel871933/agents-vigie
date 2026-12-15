@@ -69,7 +69,7 @@ test('JSON-RPC : initialize, tools/list, tools/call, notification, inconnu', () 
   assert.equal(i.result.serverInfo.name, 'vigie');
   assert.match(i.result.instructions, /codex exec/);
   assert.deepEqual(mb.rpc(h, { jsonrpc: '2.0', id: 2, method: 'tools/list' }).result.tools.map((t) => t.name), ['envoyer', 'lire', 'attendre', 'qui']);
-  assert.equal(call(h, 'envoyer', { de: 'a', a: 'b', message: 'x' }).result.content[0].text, 'Message envoyé. Si tu attends une réponse, appelle « attendre » (moi, projet) : il rend la main dès qu\'elle arrive.');
+  assert.match(call(h, 'envoyer', { de: 'a', a: 'b', message: 'x' }).result.content[0].text, /^Message envoyé. b n'est pas en écoute.*appelle « attendre »/);
   assert.equal(JSON.parse(call(h, 'lire', { moi: 'b' }).result.content[0].text)[0].text, 'x');
   assert.equal(mb.rpc(h, { jsonrpc: '2.0', method: 'notifications/initialized' }), null);
   assert.equal(mb.rpc(h, { jsonrpc: '2.0', id: 3, method: 'nope' }).error.code, -32601);
@@ -87,6 +87,7 @@ test('install / remove : ~/.claude.json et ~/.codex/config.toml, idempotent, con
   assert.equal(cj.mcpServers.autre.command, 'x');
   const toml = fs.readFileSync(path.join(h, '.codex', 'config.toml'), 'utf8');
   assert.ok(toml.includes('[mcp_servers.vigie]\nurl = "http://127.0.0.1:47321/mcp"\nhttp_headers = { "Authorization" = "Bearer ' + tk + '" }'));
+  assert.ok(toml.includes('default_tools_approval_mode = "approve"')); // sinon codex exec annule les appels
   if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(h, '.claude', 'vigie', 'mcp-token')).mode & 0o777, 0o600);
   assert.equal(mb.remove(h).length, 3);
   assert.deepEqual(mb.remove(h), []);
@@ -196,4 +197,69 @@ test('cloisonnement : un curseur par projet, projet relatif refusé, attente lib
   const many = Array.from({ length: 64 }, () => mb.wait(h, 'z', '/p/a', 1));
   assert.throws(() => mb.wait(h, 'z', '/p/a', 1), /Trop d'attentes/);
   await Promise.all(many);
+});
+
+test('humain : message adressé à humain lisible, réponse reçue par l\'agent, consignes à jour sans outil en plus', () => {
+  const h = tmp();
+  mb.send(h, 'claude-a', 'humain', 'On garde le format v1 ?', '/p/a');
+  const qs = mb.read(h, 'humain', '/p/a');
+  assert.equal(qs.length, 1);
+  assert.equal(qs[0].from, 'claude-a');
+  assert.equal(qs[0].text, 'On garde le format v1 ?');
+  mb.send(h, 'humain', 'claude-a', 'Oui, v1.', '/p/a');
+  assert.deepEqual(mb.read(h, 'claude-a', '/p/a').map((m) => [m.from, m.text]), [['humain', 'Oui, v1.']]);
+  const init = mb.rpc(h, { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+  assert.match(init.result.instructions, /humain.*attendre/);
+  assert.equal(mb.rpc(h, { jsonrpc: '2.0', id: 2, method: 'tools/list' }).result.tools.length, 4);
+});
+
+test('présence : envoyer dit si le destinataire attendait, qui filtre par projet, historique sans consommer', async () => {
+  const h = tmp(), P = path.resolve('/p/alpha');
+  const txt = async (name, args) => (await call(h, name, args)).result.content[0].text;
+  assert.match(await txt('envoyer', { de: 'claude-a', a: 'codex-a', message: 'tu es là ?', projet: P }), /n'est pas en écoute/);
+  mb.read(h, 'codex-a', P);
+  const p = mb.wait(h, 'codex-a', P, 5);
+  const r = await txt('envoyer', { de: 'claude-a', a: 'codex-a', message: 'go', projet: P });
+  assert.match(r, /codex-a attendait : il a reçu le message/);
+  assert.deepEqual((await p).map((m) => m.text), ['go']);
+  // Juste après son « attendre », il reste en écoute (il va rappeler « attendre »).
+  assert.match(await txt('envoyer', { de: 'claude-a', a: 'codex-a', message: 'suite', projet: P }), /est en écoute/);
+  assert.doesNotMatch(await txt('envoyer', { de: 'claude-a', a: 'humain', message: 'question', projet: P }), /écoute/);
+  mb.send(h, 'agy-b', 'tous', 'ailleurs', path.resolve('/p/beta'));
+  const g = mb.wait(h, 'gem-c', P, 1); // attend sans avoir jamais écrit
+  const q = JSON.parse(await txt('qui', { projet: P }));
+  assert.deepEqual(q.map((x) => x.nom).sort(), ['claude-a', 'codex-a', 'gem-c', 'humain']);
+  assert.equal(q.find((x) => x.nom === 'gem-c').en_ecoute, true);
+  await g;
+  assert.equal(q.find((x) => x.nom === 'codex-a').en_ecoute, true);
+  assert.equal(q.find((x) => x.nom === 'claude-a').en_ecoute, false);
+  assert.equal(JSON.parse(await txt('qui', {})).length, 4);
+  const hist = JSON.parse(await txt('lire', { moi: 'claude-a', projet: P, historique: 2 }));
+  assert.deepEqual(hist.map((m) => m.text), ['suite', 'question']); // les siens compris, autre projet exclu
+  assert.deepEqual(mb.read(h, 'codex-a', P).map((m) => m.text), ['suite']); // historique n'a rien consommé
+});
+
+test('présence : un agent coupé pendant « attendre » n\'est plus en écoute ; historique sans messages d\'autres projets', async () => {
+  const h = tmp(), P = path.resolve('/p/alpha');
+  let cut; const p = mb.wait(h, 'codex-z', P, 5, () => true, (f) => { cut = f; });
+  assert.equal(mb.who(h, P).find((x) => x.nom === 'codex-z').en_ecoute, true);
+  cut(); cut(); // coupure (deux fois : done() idempotent)
+  assert.deepEqual(await p, []);
+  assert.equal(mb.who(h).find((x) => x.nom === 'codex-z')?.en_ecoute ?? false, false);
+  mb.send(h, 'vieux', 'codex-z', 'ancien sans projet'); // nom sans rapport avec « alpha »
+  mb.send(h, 'claude-a', 'codex-z', 'ici', P);
+  assert.deepEqual(mb.read(h, 'codex-z', P, 10).map((m) => m.text), ['ici']);
+});
+
+test('install / remove : règle mcp(vigie/*) d\'agy ajoutée sans toucher aux autres, puis retirée', () => {
+  const h = tmp(), f = path.join(h, '.gemini', 'antigravity-cli', 'settings.json');
+  mb.install(h);
+  assert.ok(!fs.existsSync(f)); // pas d'agy installé : rien créé
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, JSON.stringify({ theme: 'x', permissions: { allow: ['read(*)'] } }));
+  assert.ok(mb.install(h).includes('~/.gemini/antigravity-cli/settings.json'));
+  assert.ok(!mb.install(h).includes('~/.gemini/antigravity-cli/settings.json')); // idempotent
+  assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')).permissions.allow, ['read(*)', 'mcp(vigie/*)']);
+  mb.remove(h);
+  assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')), { theme: 'x', permissions: { allow: ['read(*)'] } });
 });

@@ -118,7 +118,7 @@ function argVal(v) {
 // Transcript Antigravity → forme de session de transcript.js.
 // input_tokens et cache_read_tokens sont déjà séparés ; le contexte vaut input_tokens + cache_read_tokens.
 function parseAntigravity(file) {
-  const events = [], totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, byModel = {};
+  const files = [], events = [], totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, byModel = {};
   let model = 'unknown', start = '', context = 0, lastPrompt = '', requests = 0, conv = 0, tool = 0, usd = 0, priced = true, last = null;
   let raw = '';
   try { raw = fs.readFileSync(file, 'utf8'); } catch { /* disparu */ }
@@ -153,6 +153,10 @@ function parseAntigravity(file) {
       lastToolEv = null;
       for (const tc of e.tool_calls || []) {
         const a = tc.args || {};
+        if (/^(write_to_file|write_file|(?:multi_)?replace_file_content|replace|edit|edit_file)$/i.test(tc.name)) {
+          const f = a.TargetFile || a.Path || a.FilePath || a.file_path || a.absolute_path || a.path;
+          if (typeof f === 'string' && argVal(f)) files.push(argVal(f));
+        }
         const detail = argVal(a.CommandLine || a.Path || a.query || a.Prompt || a.focus || a.Recipient || a.ScriptPath || a.Description || '').slice(0, 140);
         const ev = { t, tool: tc.name || 'outil', detail, tok: len(a) };
         events.push(ev);
@@ -178,7 +182,7 @@ function parseAntigravity(file) {
   return {
     sessionId, start, kind: 'antigravity', parent, nickname,
     empty: !requests && !lastPrompt,
-    totals, byModel, agents: [], skills: [], leadSkills: [], leadModels: Object.keys(byModel), leadCost: usd, boot: [], todos: [],
+    totals, byModel, agents: [], files: [...new Set(files.reverse())].slice(0, 50), skills: [], leadSkills: [], leadModels: Object.keys(byModel), leadCost: usd, boot: [], todos: [],
     requests, context, lastPrompt, done, cost: usd, priced,
     origin: { idx: 0, mem: 0, mcp: 0, skill: 0, tool: Math.round(tool / 3.5), conv: Math.round(conv / 3.5) },
     events: events.reverse().slice(0, 300),

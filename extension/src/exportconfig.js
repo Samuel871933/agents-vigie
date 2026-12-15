@@ -93,15 +93,17 @@ function buildExport(home, dir, vigie = {}) {
   return m;
 }
 
-// Archive .tar.gz (tar est livré avec Linux, macOS et Windows 10+).
+// Archive .tar.gz (tar est livré avec Linux, macOS et Windows 10+). Sous Windows, celui du système : le tar GNU de Git,
+// souvent avant dans le PATH, lit « C:\\… » comme un hôte distant et échoue.
+const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
 function exportConfig(home, outFile, vigie) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-export-'));
   const name = path.basename(outFile).replace(/\.tar\.gz$|\.tgz$/, '');
   try {
     const m = buildExport(home, path.join(tmp, name), vigie);
-    execFileSync('tar', ['-czf', outFile, '-C', tmp, name]);
+    execFileSync(TAR, ['-czf', outFile, '-C', tmp, name]);
     return m;
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
-module.exports = { buildExport, exportConfig };
+module.exports = { buildExport, exportConfig, TAR };

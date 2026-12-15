@@ -22,6 +22,19 @@ const rollout = (cwd, id) => [
   line('2026-01-01T10:00:07Z', 'event_msg', { type: 'task_complete' }),
 ].join('\n');
 
+test('codex: files du sous-agent, apply_patch brut et arguments JSON', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-cx-')), f = path.join(d, 'kid.jsonl');
+  fs.writeFileSync(f, [
+    line('1', 'session_meta', { id: 'kid', parent_thread_id: 'p' }),
+    line('2', 'response_item', { type: 'custom_tool_call', name: 'apply_patch', input: '*** Begin Patch\r\n*** Add File: src/a b.js\r\n+x\r\n*** Delete File: old.js\r\n*** End Patch' }),
+    line('3', 'response_item', { type: 'function_call', name: 'edit_file', arguments: { path: 'src/c.js' } }),
+    line('4', 'response_item', { type: 'function_call', name: 'apply_patch', arguments: JSON.stringify({ patch: '*** Update File: src/a b.js\n@@\n-x\n+y' }) }),
+  ].join('\n'));
+  const parent = path.join(d, 'p.jsonl');
+  fs.writeFileSync(parent, rollout('/p', 'p'));
+  assert.deepEqual(mergeSessions([parseCodex(parent), parseCodex(f)]).agents.map((a) => a.files), [[], ['src/a b.js', 'src/c.js', 'old.js']]);
+});
+
 test('codex: filtrage par cwd, totaux cumulatifs, modèle, outil, done', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-cx-'));
   const d = path.join(home, '.codex', 'sessions', '2026', '01', '01');
@@ -79,4 +92,15 @@ test('codex: rollout gardé ouvert (mtime figé, Windows) : actif selon l\'heure
   fs.writeFileSync(f, line(old.toISOString(), 'session_meta', { id: 'so', cwd: '/p/o' })); // dernière ligne ancienne aussi
   fs.utimesSync(f, old, old);
   assert.deepEqual(findCodexSessions(home, '/p/o', 60000), []);
+});
+
+test('codex: FileChange (apply_patch appelé depuis exec) fait foi, chemins complets', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-cx-')), f = path.join(d, 'r.jsonl');
+  fs.writeFileSync(f, [
+    line('1', 'session_meta', { id: 'r' }),
+    line('2', 'response_item', { type: 'custom_tool_call', name: 'exec', input: 'text(await tools.apply_patch("*** Begin Patch\\n*** Add File: a.txt\\n+x\\n*** End Patch"))' }),
+    line('3', 'event_msg', { type: 'item_completed', item: { type: 'FileChange', status: 'completed', changes: { 'C:\\p\\a.txt': { type: 'add' } } } }),
+    line('4', 'event_msg', { type: 'item_completed', item: { type: 'FileChange', status: 'failed', changes: { 'C:\\p\\refus.txt': { type: 'add' } } } }),
+  ].join('\n'));
+  assert.deepEqual(parseCodex(f).files, ['C:\\p\\a.txt']);
 });

@@ -20,6 +20,45 @@ const CTX = 200000;
 const LIVE = 600000; // actif = tour non terminé et fichier modifié il y a moins de 10 min (un outil long n'écrit rien)
 const busy = (x) => !!x && !x.done && Date.now() - x.mtime < LIVE;
 
+// Détecte les leads qui passent de « pas fini » à done, une seule fois par session et par tour (pas au 1er chargement).
+function turnNotifier() {
+  let prev = null;
+  const seen = new Set();
+  return (agents, focused) => {
+    const leads = (agents || []).filter((a) => a.lead && a.sid);
+    const out = [];
+    if (prev) {
+      for (const a of leads) {
+        const key = `${a.sid}|${a.requests ?? `${a.totals?.input || 0}:${a.totals?.output || 0}:${a.totals?.cacheWrite || 0}:${a.lastPrompt || ''}`}`;
+        if (prev.get(a.sid) === false && a.done && !seen.has(key)) {
+          seen.add(key);
+          if (!focused) out.push(a.description || a.id || a.sid);
+        }
+      }
+    }
+    prev = new Map(leads.map((a) => [a.sid, !!a.done]));
+    return out;
+  };
+}
+
+// Détecte les nouveaux messages adressés à « humain » (pas ceux déjà présents au 1er chargement).
+function humanNotifier() {
+  let seen = null;
+  const key = (m) => `${m.t}|${m.from}|${m.to}|${m.text}`;
+  return (messages) => {
+    const ms = messages || [];
+    if (!seen) { seen = new Set(ms.map(key)); return []; }
+    const out = [];
+    for (const m of ms) {
+      const k = key(m);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      if (m.to === 'humain' && m.from !== 'humain') out.push(m);
+    }
+    return out;
+  };
+}
+
 // Trois vues webview : Skills (barre latérale), En direct (barre secondaire), Chronologie (panneau).
 const VIEWS = { 'vigie.skills': 'skills', 'vigie.liveSide': 'live', 'vigie.timeline': 'timeline' };
 
@@ -48,7 +87,23 @@ function activate(ctx) {
   const data = (lc = liveCwd()) => ({ project: lc, session, skills, routing, hooked, limits, agents, route: route(routing, session?.lastPrompt),
     routes: Object.fromEntries((session?.agents || []).map((a) => [a.id, route(routing, a.lastPrompt)])), now: Date.now(),
     mail: { port: mailbox.PORT, up: mailUp, messages: lc ? mailbox.recent(os.homedir(), 1000).filter((m) => mailbox.inProject(m, path.resolve(lc))).slice(-100) : [] } });
-  const post = () => { const d = data(); views.forEach((v) => v.webview.postMessage(d)); if (clients.size) { const m = `data: ${JSON.stringify(d)}\n\n`; clients.forEach((c) => c.write(m)); } };
+  const checkTurns = turnNotifier(), checkHuman = humanNotifier();
+  function notifyHuman(m) {
+    const txt = m.text.length > 120 ? m.text.slice(0, 119) + '…' : m.text;
+    Promise.resolve(vscode.window.showInformationMessage(`Vigie · ${m.from} : ${txt}`, 'Répondre')).then(async (b) => {
+      if (b !== 'Répondre') return;
+      const r = await vscode.window.showInputBox({ prompt: `Répondre à ${m.from}`, placeHolder: m.text.slice(0, 100) });
+      if (!r?.trim()) return;
+      try { mailbox.send(home, 'humain', m.from, r.trim(), m.project || liveCwd()); post(); }
+      catch (e) { vscode.window.showErrorMessage('Vigie : ' + e.message); }
+    });
+  }
+  const post = () => {
+    const d = data();
+    for (const m of checkHuman(d.mail.messages)) notifyHuman(m);
+    views.forEach((v) => v.webview.postMessage(d));
+    if (clients.size) { const m = `data: ${JSON.stringify(d)}\n\n`; clients.forEach((c) => c.write(m)); }
+  };
   // Écriture atomique (tmp + rename) : un plantage en cours d'écriture ne doit jamais tronquer settings.json.
   // realpath : un settings.json symlinké (dotfiles) reste un lien, on écrit sa cible.
   const writeJson = (f, o) => { guard(f); try { f = fs.realpathSync(f); } catch { /* pas encore créé */ } skillfile.atomic(f, JSON.stringify(o, null, 2) + '\n'); };
@@ -142,6 +197,9 @@ function activate(ctx) {
     clearTimeout(stale);
     const ds = (session ? session.agents.filter(busy).map((x) => x.mtime + LIVE) : []).concat(expiries).map((t) => t - Date.now()).filter((d) => d > 0);
     if (ds.length && !disposed) { stale = setTimeout(refresh, Math.min(...ds) + 1000, true); stale.unref?.(); }
+    for (const name of checkTurns(session?.agents, vscode.window.state?.focused !== false)) {
+      Promise.resolve(vscode.window.showInformationMessage(`Vigie : ${name} a fini son tour`, 'Voir')).then((b) => b === 'Voir' && openLive());
+    }
     post();
   }
   // Hook global (~/.claude/settings.json, toutes les sessions Claude Code) vers une copie du routeur dans ~/.claude/vigie/ :
@@ -308,10 +366,10 @@ function activate(ctx) {
     fs.createReadStream(f).on('close', done).pipe(res);
   }
 
-  // Actions du navigateur : seulement l'éditeur de skills (lecture, création, modification, essai). Les réponses reviennent dans la réponse HTTP.
+  // Actions du navigateur : éditeur de skills (lecture, création, modification, essai) et réponses à un agent. Les réponses reviennent dans la réponse HTTP.
   // JSON exigé : un autre site ne peut l'envoyer sans pré-vol CORS, que ce serveur ne valide jamais.
   // Seule la clé retenue est relayée : { test, chat } ne doit pas atteindre une autre branche d'onMessage.
-  const webMsg = (m) => { if (m === 'new' || m === 'refresh') return m; const k = m && typeof m === 'object' && ['edit', 'save', 'copy', 'test'].find((x) => x in m); return k ? { [k]: m[k] } : null; };
+  const webMsg = (m) => { if (m === 'new' || m === 'refresh') return m; const k = m && typeof m === 'object' && ['edit', 'save', 'copy', 'test', 'reply'].find((x) => x in m); return k ? { [k]: m[k] } : null; };
   function act(req, res, h) {
     if (!/^application\/json\b/.test(req.headers['content-type'] || '')) return res.writeHead(415).end();
     let body = '';
@@ -412,6 +470,19 @@ function activate(ctx) {
     else if (m?.edit) editSkill(m.edit, web);
     else if (m?.save) saveSkill(m.save, web);
     else if (m?.copy) copySkill(m.copy, web);
+    else if (m?.reply && typeof m.reply === 'object') {
+      const to = String(m.reply.to || '').trim(), text = String(m.reply.text || '').trim(), lc = liveCwd();
+      const pr = typeof m.reply.project === 'string' && lc && mailbox.inProject({ project: m.reply.project }, lc) ? m.reply.project : lc;
+      if (to && text) {
+        try { mailbox.send(home, 'humain', to, text, pr); post(); }
+        catch (e) { v.webview.postMessage({ toast: e.message, error: true }); }
+      }
+    }
+    else if (typeof m?.open === 'string') { // seulement un fichier qu'un agent de la session a écrit
+      if (!(session?.agents || []).some((a) => (a.files || []).includes(m.open))) return;
+      const u = vscode.Uri.file(path.resolve(liveCwd() || '', m.open));
+      Promise.resolve(vscode.commands.executeCommand('git.openChange', u)).catch(() => vscode.window.showTextDocument(u));
+    }
     else if (m?.extra) { const k = skills.find((x) => x.name === m.extra[0]), d = k && path.dirname(k.file), f = d && path.resolve(d, m.extra[1]);
       if (f && f.startsWith(d + path.sep)) vscode.window.showTextDocument(vscode.Uri.file(f)); } // reste dans le dossier de la skill
     else if (m?.raw) { const k = skills.find((x) => x.name === m.raw); if (k) vscode.window.showTextDocument(vscode.Uri.file(k.file)); }
@@ -533,4 +604,4 @@ new EventSource('/events?t=${web}').onmessage = (e) => dispatchEvent(new Message
   if (old) Promise.resolve(vscode.window.showInformationMessage('Vigie : passer le routeur de skills en global (tous vos projets) ?', 'Installer')).then((b) => b === 'Installer' && installRouter());
 }
 
-module.exports = { activate, deactivate() {} };
+module.exports = { activate, deactivate() {}, turnNotifier, humanNotifier };

@@ -16,7 +16,7 @@ module.exports = [
     mcp: { file: '.claude.json', json: (url, tk) => ({ type: 'http', url, headers: { Authorization: `Bearer ${tk}` } }) } }, // écrit par Claude Code : jamais créé
   { kind: 'codex', label: 'Codex', parse: parseCodex, find: findCodexSessions, mtime: lastWrite, watch: '.codex/sessions',
     cli: 'codex', chat: { ext: 'openai.chatgpt', command: 'chatgpt.openSidebar' }, rules: '.codex/AGENTS.md',
-    mcp: { file: '.codex/config.toml', create: true, toml: (url, tk) => `[mcp_servers.vigie]\nurl = "${url}"\nhttp_headers = { "Authorization" = "Bearer ${tk}" }\n` } },
+    mcp: { file: '.codex/config.toml', create: true, toml: (url, tk) => `[mcp_servers.vigie]\nurl = "${url}"\nhttp_headers = { "Authorization" = "Bearer ${tk}" }\n# codex exec annule les appels MCP qui demandent une validation : les outils de messagerie sont pré-autorisés.\ndefault_tools_approval_mode = "approve"\n` } },
   { kind: 'gemini', label: 'Gemini', parse: parseGemini, find: findGeminiSessions, watch: '.gemini/tmp',
     cli: 'gemini', chat: { ext: 'google.geminicodeassist', command: 'cloudcode.gemini.chatView.focus' }, rules: '.gemini/GEMINI.md',
     // Gemini CLI et Code Assist lisent ~/.gemini/settings.json ; httpUrl = transport HTTP streamable.
@@ -24,5 +24,7 @@ module.exports = [
   { kind: 'antigravity', label: 'Antigravity', parse: parseAntigravity, find: findAntigravitySessions, mtime: lastWriteAgy, watch: ['.gemini/antigravity/brain', '.gemini/antigravity-cli/brain'], // appli puis CLI agy
     cli: 'agy', rules: '.gemini/GEMINI.md',
     // Antigravity lit ~/.gemini/config/mcp_config.json ; url = transport HTTP streamable.
-    mcp: { file: '.gemini/config/mcp_config.json', create: true, json: (url, tk) => ({ url, headers: { Authorization: `Bearer ${tk}` } }) } },
+    mcp: { file: '.gemini/config/mcp_config.json', create: true, json: (url, tk) => ({ url, headers: { Authorization: `Bearer ${tk}` } }) },
+    // agy -p refuse tout outil MCP non autorisé (pas de question possible) : règle limitée aux outils Vigie.
+    allow: { file: '.gemini/antigravity-cli/settings.json', rule: 'mcp(vigie/*)' } },
 ];
