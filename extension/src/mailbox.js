@@ -113,11 +113,11 @@ function who(home) {
 }
 
 // Consignes MCP (champ `instructions` d'initialize) : lues par chaque agent branché, Claude Code, Codex, Gemini.
-const INSTRUCTIONS = `Vigie relie plusieurs agents IA (Claude Code, Codex, Gemini) sur le même projet. Un agent qui a fini son tour ne voit plus rien : seul l'utilisateur ou un agent actif peut le relancer.
+const INSTRUCTIONS = `Vigie relie plusieurs agents IA (Claude Code, Codex, Gemini, Antigravity) sur le même projet. Un agent qui a fini son tour ne voit plus rien : seul l'utilisateur ou un agent actif peut le relancer.
 1. L'agent que l'utilisateur a sollicité dirige : il fait travailler les autres lui-même, l'utilisateur ne doit jamais avoir à relancer chacun.
 2. Pour savoir qui écoute, appelle « qui ». Un agent actif depuis moins d'une minute est sans doute dans « attendre » : « envoyer » lui suffit.
 3. Un agent inactif ne lira pas ton message : lance-le toi-même en ligne de commande, dans le dossier du projet, avec la tâche complète dans le prompt.
-   Codex : codex exec "<tâche>" (codex exec resume --last "<tâche>" pour reprendre sa dernière session). Claude Code : claude -p "<tâche>". Gemini : gemini -p "<tâche>".
+   Codex : codex exec "<tâche>" (codex exec resume --last "<tâche>" pour reprendre sa dernière session). Claude Code : claude -p "<tâche>". Antigravity : agy -p "<tâche>" (agy -c -p "<tâche>" pour reprendre sa dernière conversation ; agy est dans ~/.gemini/bin s'il n'est pas dans le PATH). Gemini : gemini -p "<tâche>".
    Sa réponse revient directement dans ta commande : lis-la, puis lance la suite.
 4. Après « envoyer » à un agent qui a accepté une tâche, rappelle « attendre » en boucle jusqu'à sa livraison, relis-la et renvoie la suite toi-même. Sans réponse après 10 appels, lance-le en ligne de commande (point 3) ou rends la main en le disant.
 5. Garde-fous : un agent lancé en ligne de commande par un autre fait sa tâche et répond, sans lancer d'autres agents ; écris-le dans son prompt. Au plus 10 relances par tâche, puis rends la main à l'utilisateur.`;
@@ -227,13 +227,19 @@ function edit(home, m, fn) {
   return true;
 }
 
+// Bloc entre marqueurs dans un fichier texte : remplacé s'il existe, ajouté à la fin sinon.
+const upsert = (s, re, block) => (re.test(s) ? s.replace(re, (x) => (x.startsWith('\n') ? '\n' : '') + block) : s + (s && !s.endsWith('\n') ? '\n' : '') + (s ? '\n' : '') + block);
+// Consignes dans le fichier d'instructions des agents qui ignorent le champ `instructions` du MCP (Codex, Gemini).
+const RULES = /\n?<!-- >>> vigie -->\n[\s\S]*?<!-- <<< vigie -->\n?/;
+const rulesFile = (f) => ({ file: f, create: true, toml: true }); // toml : édité comme texte brut
+
 function install(home) {
   const tk = token(home), done = [];
-  for (const { mcp: m } of require('./agents')) {
+  for (const { mcp: m, rules } of require('./agents')) {
+    if (rules && edit(home, rulesFile(rules), (s) => upsert(s, RULES, `<!-- >>> vigie -->\n## Vigie (messagerie entre agents)\n${INSTRUCTIONS}\n<!-- <<< vigie -->\n`))) done.push('~/' + rules);
     if (!m) continue;
     const ok = m.toml
-      ? edit(home, m, (s) => { const block = `# >>> vigie\n${m.toml(URL_MCP, tk)}# <<< vigie\n`;
-        return BLOCK.test(s) ? s.replace(BLOCK, (x) => (x.startsWith('\n') ? '\n' : '') + block) : s + (s && !s.endsWith('\n') ? '\n' : '') + (s ? '\n' : '') + block; })
+      ? edit(home, m, (s) => upsert(s, BLOCK, `# >>> vigie\n${m.toml(URL_MCP, tk)}# <<< vigie\n`))
       : edit(home, m, (c) => { const entry = m.json(URL_MCP, tk);
         if (JSON.stringify(c.mcpServers?.vigie) === JSON.stringify(entry)) return false;
         (c.mcpServers && typeof c.mcpServers === 'object' ? c.mcpServers : (c.mcpServers = {})).vigie = entry; return true; });
@@ -244,7 +250,8 @@ function install(home) {
 
 function remove(home) {
   const done = [];
-  for (const { mcp: m } of require('./agents')) {
+  for (const { mcp: m, rules } of require('./agents')) {
+    if (rules && edit(home, { ...rulesFile(rules), create: false }, (s) => s.replace(RULES, ''))) done.push('consignes retirées de ~/' + rules);
     if (!m) continue;
     // Seul un serveur « vigie » qui pointe vers Vigie est retiré (pas un homonyme de l'utilisateur).
     const ok = m.toml ? edit(home, m, (s) => s.replace(BLOCK, ''))

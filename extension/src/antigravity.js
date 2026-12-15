@@ -13,7 +13,7 @@ function uriPath(u) {
 
 // Métadonnées des conversations depuis conversation_summaries.db : { workspace_uris, status, parent_conversation_id, agent_name }.
 // Utilise node:sqlite si présent (Node ≥ 22.5), sinon lecture texte de secours pour les environnements Electron plus anciens.
-let dbMemo = { k: '', map: new Map() };
+const dbMemo = new Map(); // par base : l'appli et la CLI ont chacune la leur
 function readSummaries(agyDir, opts = {}) {
   const f = path.join(agyDir, 'conversation_summaries.db');
   const wal = `${f}-wal`;
@@ -22,7 +22,7 @@ function readSummaries(agyDir, opts = {}) {
   let wst = null;
   try { wst = fs.statSync(wal); } catch { /* pas de journal WAL */ }
   const k = `${f}:${st.size}:${st.mtimeMs}|${wst ? `${wst.size}:${wst.mtimeMs}` : ''}|${opts.noSqlite ? 'raw' : ''}`;
-  if (k === dbMemo.k) return dbMemo.map;
+  if (dbMemo.get(f)?.k === k) return dbMemo.get(f).map;
   const map = new Map();
   let ok = false;
   if (!opts.noSqlite) {
@@ -58,7 +58,7 @@ function readSummaries(agyDir, opts = {}) {
       }
     }
   }
-  dbMemo = { k, map };
+  dbMemo.set(f, { k, map });
   return map;
 }
 
@@ -79,19 +79,24 @@ function lastWrite(file) {
   return Math.max(st.mtimeMs, t);
 }
 
+// Dossiers de données : l'appli Antigravity (~/.gemini/antigravity) et la CLI agy (~/.gemini/antigravity-cli), même structure.
+const ROOTS = ['antigravity', 'antigravity-cli'];
+
 // Sessions Antigravity du projet actives depuis moins de `within` ms, la plus récente d'abord.
 function findAntigravitySessions(home, cwd, within = 0) {
-  const agy = path.join(home, '.gemini', 'antigravity');
-  const brain = path.join(agy, 'brain');
-  const target = norm(cwd), summaries = readSummaries(agy), all = [];
-  let entries;
-  try { entries = fs.readdirSync(brain, { withFileTypes: true }); } catch { return []; }
-  for (const e of entries) {
-    if (!e.isDirectory()) continue;
-    const meta = summaries.get(e.name);
-    if (!meta || !meta.paths.includes(target)) continue;
-    const f = path.join(brain, e.name, '.system_generated', 'logs', 'transcript.jsonl');
-    try { all.push({ f, t: lastWrite(f) }); } catch { /* pas encore de transcript */ }
+  const target = norm(cwd), all = [];
+  for (const root of ROOTS) {
+    const agy = path.join(home, '.gemini', root), brain = path.join(agy, 'brain');
+    let entries;
+    try { entries = fs.readdirSync(brain, { withFileTypes: true }); } catch { continue; }
+    const summaries = readSummaries(agy);
+    for (const e of entries) {
+      if (!e.isDirectory()) continue;
+      const meta = summaries.get(e.name);
+      if (!meta || !meta.paths.includes(target)) continue;
+      const f = path.join(brain, e.name, '.system_generated', 'logs', 'transcript.jsonl');
+      try { all.push({ f, t: lastWrite(f) }); } catch { /* pas encore de transcript */ }
+    }
   }
   return all.filter((x) => Date.now() - x.t < within).sort((a, b) => b.t - a.t).map((x) => x.f);
 }

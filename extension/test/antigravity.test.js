@@ -104,6 +104,30 @@ test('antigravity: nouvelle conversation en mode WAL vue sans checkpoint (cache 
   }
 });
 
+test('antigravity: conversations de la CLI agy (~/.gemini/antigravity-cli) trouvées avec celles de l\'appli', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-agy-cli-'));
+  const cwd = path.join(home, 'mon-projet');
+  fs.mkdirSync(cwd, { recursive: true });
+  const { DatabaseSync } = require('node:sqlite');
+  const ids = { antigravity: 'aaaaaaaa-2222-3333-4444-555555555555', 'antigravity-cli': 'bbbbbbbb-2222-3333-4444-555555555555' };
+  try {
+    for (const [root, id] of Object.entries(ids)) {
+      const agy = path.join(home, '.gemini', root), logs = path.join(agy, 'brain', id, '.system_generated', 'logs');
+      fs.mkdirSync(logs, { recursive: true });
+      fs.writeFileSync(path.join(logs, 'transcript.jsonl'), jl({ step_index: 0, type: 'USER_INPUT', created_at: new Date().toISOString(), content: 'salut' }));
+      const db = new DatabaseSync(path.join(agy, 'conversation_summaries.db'));
+      db.exec('CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, workspace_uris text NOT NULL, status text NOT NULL DEFAULT "", parent_conversation_id text NOT NULL DEFAULT "", agent_name text NOT NULL DEFAULT "")');
+      db.prepare('INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?)').run(id, JSON.stringify([pathToFileURL(cwd).href]), '', '', '');
+      db.close();
+    }
+    const files = findAntigravitySessions(home, cwd, 60000);
+    assert.deepStrictEqual(files.map((f) => f.includes('antigravity-cli')).sort(), [false, true]);
+    assert.strictEqual(parseAntigravity(files.find((f) => f.includes('antigravity-cli'))).sessionId, ids['antigravity-cli']);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test('antigravity MCP: ~/.gemini/config/mcp_config.json créé ou initialisé si vide, réglages gardés', () => {
   const h = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-agy-mcp-'));
   fs.mkdirSync(path.join(h, '.gemini', 'config'), { recursive: true });

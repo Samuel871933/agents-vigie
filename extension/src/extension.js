@@ -96,7 +96,7 @@ function activate(ctx) {
   // Les actions de l'utilisateur (enregistrer, installer, bouton ↻) appellent refresh() et relisent tout.
   let stale, needFull = false, expiries = []; // heure où chaque conversation listée dépasse 10 min sans écrire
   function refresh(light) {
-    ensureWatch(); AGENTS.forEach((a) => a.watch && ensureDirWatch(path.join(os.homedir(), a.watch)));
+    ensureWatch(); AGENTS.forEach((a) => [].concat(a.watch || []).forEach((w) => ensureDirWatch(path.join(os.homedir(), w))));
     try {
       // Conversations du projet actives depuis moins de 10 min (plusieurs Claude en parallèle) : réunies dans une seule vue.
       lastLive = cwd() ? undefined : latestCwd(projectsDir, LIVE) || undefined;

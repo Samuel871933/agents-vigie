@@ -25,6 +25,20 @@ test('port : une version plus récente le récupère, égale ou plus ancienne no
   assert.deepEqual(await mb.claim(h, 47397), { cede: false, version: null }); // personne sur le port
 });
 
+test('consignes : bloc dans AGENTS.md / GEMINI.md, contenu gardé, une seule fois, retiré à la désinstallation', () => {
+  const h = tmp();
+  fs.mkdirSync(path.join(h, '.codex')); fs.mkdirSync(path.join(h, '.gemini'));
+  const agents = path.join(h, '.codex', 'AGENTS.md'), gemini = path.join(h, '.gemini', 'GEMINI.md');
+  fs.writeFileSync(agents, '# Mes règles\n- tout en français\n');
+  mb.install(h); mb.install(h);
+  const a = fs.readFileSync(agents, 'utf8'), g = fs.readFileSync(gemini, 'utf8');
+  assert.ok(a.startsWith('# Mes règles\n- tout en français\n'));
+  for (const s of [a, g]) { assert.equal(s.split('<!-- >>> vigie -->').length, 2); assert.match(s, /codex exec/); }
+  mb.remove(h);
+  assert.equal(fs.readFileSync(agents, 'utf8'), '# Mes règles\n- tout en français\n');
+  assert.equal(fs.readFileSync(gemini, 'utf8'), '');
+});
+
 test('envoyer / lire : curseur par lecteur, diffusion, pas ses propres messages', () => {
   const h = tmp();
   mb.send(h, 'claude-a', 'codex-b', 'salut');
@@ -66,7 +80,7 @@ test('install / remove : ~/.claude.json et ~/.codex/config.toml, idempotent, con
   fs.mkdirSync(path.join(h, '.codex'));
   fs.writeFileSync(path.join(h, '.claude.json'), JSON.stringify({ numStartups: 3, mcpServers: { autre: { type: 'stdio', command: 'x' } } }));
   fs.writeFileSync(path.join(h, '.codex', 'config.toml'), 'model = "gpt"\n[mcp_servers.x]\ncommand = "y"\n');
-  assert.equal(mb.install(h).length, 2);
+  assert.equal(mb.install(h).length, 3); // + consignes ~/.codex/AGENTS.md
   assert.deepEqual(mb.install(h), []);
   const cj = JSON.parse(fs.readFileSync(path.join(h, '.claude.json'), 'utf8')), tk = mb.token(h);
   assert.equal(cj.mcpServers.vigie.headers.Authorization, `Bearer ${tk}`);
@@ -74,7 +88,7 @@ test('install / remove : ~/.claude.json et ~/.codex/config.toml, idempotent, con
   const toml = fs.readFileSync(path.join(h, '.codex', 'config.toml'), 'utf8');
   assert.ok(toml.includes('[mcp_servers.vigie]\nurl = "http://127.0.0.1:47321/mcp"\nhttp_headers = { "Authorization" = "Bearer ' + tk + '" }'));
   if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(h, '.claude', 'vigie', 'mcp-token')).mode & 0o777, 0o600);
-  assert.equal(mb.remove(h).length, 2);
+  assert.equal(mb.remove(h).length, 3);
   assert.deepEqual(mb.remove(h), []);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(h, '.claude.json'), 'utf8')), { numStartups: 3, mcpServers: { autre: { type: 'stdio', command: 'x' } } });
   assert.equal(fs.readFileSync(path.join(h, '.codex', 'config.toml'), 'utf8'), 'model = "gpt"\n[mcp_servers.x]\ncommand = "y"\n');
@@ -123,12 +137,12 @@ test('install / remove : ~/.gemini/settings.json créé si Gemini est là, régl
   assert.deepEqual(mb.install(h), []); // ni ~/.gemini ni ~/.codex : rien créé
   assert.ok(!fs.existsSync(path.join(h, '.gemini')));
   fs.mkdirSync(path.join(h, '.gemini'));
-  assert.deepEqual(mb.install(h), ['~/.gemini/settings.json']);
+  assert.deepEqual(mb.install(h), ['~/.gemini/GEMINI.md', '~/.gemini/settings.json']);
   const f = path.join(h, '.gemini', 'settings.json');
   assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')).mcpServers.vigie, { httpUrl: 'http://127.0.0.1:47321/mcp', headers: { Authorization: `Bearer ${mb.token(h)}` } });
   fs.writeFileSync(f, JSON.stringify({ theme: 'x', mcpServers: { vigie: { command: 'autre' } } }));
   mb.install(h);
-  assert.deepEqual(mb.remove(h), ['serveur MCP retiré de ~/.gemini/settings.json']);
+  assert.deepEqual(mb.remove(h), ['consignes retirées de ~/.gemini/GEMINI.md', 'serveur MCP retiré de ~/.gemini/settings.json']);
   assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')), { theme: 'x' });
   fs.writeFileSync(f, JSON.stringify({ mcpServers: { vigie: { command: 'autre' } } }));
   assert.deepEqual(mb.remove(h), []); // homonyme de l'utilisateur : gardé
