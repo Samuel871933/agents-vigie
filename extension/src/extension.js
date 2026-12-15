@@ -485,7 +485,7 @@ function activate(ctx) {
       const u = vscode.Uri.file(path.resolve(liveCwd() || '', m.open));
       // Hors dépôt git, git.openChange réussit sans rien ouvrir : on ouvre alors le fichier lui-même.
       const shown = () => { const i = vscode.window.tabGroups?.activeTabGroup?.activeTab?.input; return (i?.modified || i?.uri)?.fsPath === u.fsPath; };
-      Promise.resolve(vscode.commands.executeCommand('git.openChange', u)).catch(() => {}).then(() => { if (!shown()) vscode.window.showTextDocument(u); });
+      Promise.resolve(vscode.commands.executeCommand('git.openChange', u)).catch(() => {}).then(() => { if (shown()) return; if (fs.existsSync(u.fsPath)) vscode.window.showTextDocument(u); else vscode.window.showInformationMessage(`Vigie : ${path.basename(u.fsPath)} n'existe plus (supprimé depuis).`); });
     }
     else if (m?.extra) { const k = skills.find((x) => x.name === m.extra[0]), d = k && path.dirname(k.file), f = d && path.resolve(d, m.extra[1]);
       if (f && f.startsWith(d + path.sep)) vscode.window.showTextDocument(vscode.Uri.file(f)); } // reste dans le dossier de la skill

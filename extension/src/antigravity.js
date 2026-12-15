@@ -182,7 +182,8 @@ function parseAntigravity(file) {
   return {
     sessionId, start, kind: 'antigravity', parent, nickname,
     empty: !requests && !lastPrompt,
-    totals, byModel, agents: [], files: [...new Set(files.reverse())].slice(0, 50), skills: [], leadSkills: [], leadModels: Object.keys(byModel), leadCost: usd, boot: [], todos: [],
+    // effort : suffixe du modèle (gemini-…-high) ; Gemini CLI n'en journalise pas (niveau de réflexion fixé par modèle).
+    totals, byModel, agents: [], files: [...new Set(files.reverse())].slice(0, 50), skills: [], leadSkills: [], leadModels: Object.keys(byModel), leadEffort: (/-(minimal|low|medium|high|xhigh|max)$/.exec(model) || [])[1] || '', leadCost: usd, boot: [], todos: [],
     requests, context, lastPrompt, done, cost: usd, priced,
     origin: { idx: 0, mem: 0, mcp: 0, skill: 0, tool: Math.round(tool / 3.5), conv: Math.round(conv / 3.5) },
     events: events.reverse().slice(0, 300),

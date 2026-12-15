@@ -73,6 +73,8 @@ test('antigravity: projet trouvé via conversation_summaries.db, transcript anal
   assert.strictEqual(sub.parent, idMain);
   assert.strictEqual(sub.nickname, 'Codebase Researcher');
   assert.strictEqual(sub.done, false);
+  assert.strictEqual(sub.leadEffort, 'high'); // suffixe du modèle
+  assert.strictEqual(s.leadEffort, ''); // gemini-3-flash : pas de niveau
   assert.strictEqual(sub.priced, false);
   fs.rmSync(home, { recursive: true, force: true });
 });

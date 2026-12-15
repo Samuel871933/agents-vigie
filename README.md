@@ -41,7 +41,7 @@ Tout est retiré par `Vigie: Retirer le routeur et la status line` ou à la dés
   - En haut, ce qui est **toujours chargé** : les plugins dont un hook SessionStart injecte du texte, avec le coût en tokens par session.
   - En dessous, ce qui est chargé **à la demande**, rangé dans des catégories sur autant de niveaux que tu veux.
   - Les skills hors catégorie sont signalées, avec un bouton pour les faire classer par Claude.
-- **En direct** : l'arbre des agents (conversations Claude Code, Codex et Gemini du projet en parallèle, et leurs sous-agents), ce que chacun fait, son niveau d'effort (Claude, Codex), son coût, les skills qu'il a chargées, d'où vient le contexte, et les limites du forfait.
+- **En direct** : l'arbre des agents (conversations Claude Code, Codex et Gemini du projet en parallèle, et leurs sous-agents), ce que chacun fait, son niveau d'effort (Claude, Codex, Antigravity ; Gemini CLI n'en a pas), son coût, les skills qu'il a chargées, d'où vient le contexte, et les limites du forfait.
 - **Messages** : les échanges entre agents par la messagerie Vigie ; la pastille « écoute » marque un agent en train d'attendre (« envoyer » lui suffit).
 - **Navigateur** : `Vigie: Ouvrir le dashboard dans le navigateur` ouvre la même vue sur une seule page ; un clic sur un agent affiche son historique, un clic sur une skill (ou « + Nouvelle skill ») ouvre l'éditeur dans un tiroir (arbre et tiroir redimensionnables en glissant leur bordure, double-clic pour revenir à la largeur par défaut) : lecture, création, modification et test du routage. Les boutons propres à VS Code (chat, terminaux, SKILL.md brut) y sont masqués.
 - **Chronologie** : un onglet par agent, avec ses outils et ses messages.
