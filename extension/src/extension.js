@@ -483,7 +483,9 @@ function activate(ctx) {
     else if (typeof m?.open === 'string') { // seulement un fichier qu'un agent de la session a écrit
       if (!(session?.agents || []).some((a) => (a.files || []).includes(m.open))) return;
       const u = vscode.Uri.file(path.resolve(liveCwd() || '', m.open));
-      Promise.resolve(vscode.commands.executeCommand('git.openChange', u)).catch(() => vscode.window.showTextDocument(u));
+      // Hors dépôt git, git.openChange réussit sans rien ouvrir : on ouvre alors le fichier lui-même.
+      const shown = () => { const i = vscode.window.tabGroups?.activeTabGroup?.activeTab?.input; return (i?.modified || i?.uri)?.fsPath === u.fsPath; };
+      Promise.resolve(vscode.commands.executeCommand('git.openChange', u)).catch(() => {}).then(() => { if (!shown()) vscode.window.showTextDocument(u); });
     }
     else if (m?.extra) { const k = skills.find((x) => x.name === m.extra[0]), d = k && path.dirname(k.file), f = d && path.resolve(d, m.extra[1]);
       if (f && f.startsWith(d + path.sep)) vscode.window.showTextDocument(vscode.Uri.file(f)); } // reste dans le dossier de la skill
