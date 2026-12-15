@@ -161,6 +161,10 @@
   #mail .who span{font:10.5px var(--mono);border:1px solid color-mix(in srgb,var(--a) 50%,var(--line));border-radius:99px;padding:0 8px;color:var(--a)}
   #mail .who span.act{color:var(--status);background:var(--a);border-color:var(--a)}
   #mail .who span.act::before{content:"● "}
+  #mail .who span.ear{border-style:dashed;animation:ear 1.6s ease-in-out infinite}
+  #mail .who span.ear::after{content:" · écoute";opacity:.8}
+  @keyframes ear{50%{box-shadow:0 0 0 2px color-mix(in srgb,var(--a) 35%,transparent)}}
+  @media (prefers-reduced-motion:reduce){#mail .who span.ear{animation:none}}
   #mail .msg{display:grid;grid-template-columns:auto 1fr;gap:0 8px;padding:3px 4px 3px 8px;border-bottom:1px dashed var(--line);border-left:2px solid var(--a)}
   #mail .msg:last-child{border-bottom:0}
   #mail .msg.new{animation:mailnew 2.4s ease-out}
@@ -507,6 +511,7 @@ function renderMail(d) {
   const ms = m.messages || [], at = (x) => Date.parse(x.t) || 0, key = (x) => `${x.t}|${x.from}|${x.to}`;
   const last = {}; // dernier message par participant
   ms.forEach((x) => [x.from, x.to].forEach((n) => { if (n && n !== 'tous') last[n] = Math.max(last[n] || 0, at(x)); }));
+  const ear = new Set(m.listening || []); ear.forEach((n) => { last[n] ||= 0; }); // en écoute sans message encore : visible aussi
   const ago = (t) => { const s = Math.max(0, Math.round((d.now - t) / 1000)); return s < 60 ? 'à l\'instant' : s < 3600 ? `il y a ${Math.round(s / 60)} min` : new Date(t).toTimeString().slice(0, 5); };
   const fresh = (x) => seenMail && !seenMail.has(key(x));
   // Couleur stable par nom d'agent (même nom → même couleur à chaque rendu).
@@ -514,7 +519,7 @@ function renderMail(d) {
   const nm = (n) => (n === 'tous' ? 'tous' : `<span style="color:var(${hue(n)})">${esc(n)}</span>`);
   $('mail').innerHTML = `<div class="mh">Messages entre agents${m.up ? '' : ' · boîte aux lettres arrêtée'}</div>` +
     (m.up ? '' : '<div class="none">Le serveur de messagerie ne tourne pas (port ' + esc(m.port) + ').</div>') +
-    (ms.length ? `<div class="who">${Object.entries(last).map(([n, t]) => { const on = d.now - t < 12e4; return `<span class="${on ? 'act' : ''}" style="--a:var(${hue(n)})" title="${on ? 'Actif il y a moins de 2 min' : 'Inactif'}">${esc(n)}${on ? '<span class="sr" style="position:absolute;left:-9999px"> (actif)</span>' : ''}</span>`; }).join('')}</div>` +
+    (ms.length || ear.size ? `<div class="who">${Object.entries(last).map(([n, t]) => { const on = d.now - t < 12e4, l = ear.has(n); return `<span class="${on ? 'act' : ''}${l ? ' ear' : ''}" style="--a:var(${hue(n)})" title="${l ? 'En écoute : « envoyer » lui suffit' : on ? 'Actif il y a moins de 2 min' : 'Inactif'}">${esc(n)}${on || l ? `<span class="sr" style="position:absolute;left:-9999px"> (${l ? 'en écoute' : 'actif'})</span>` : ''}</span>`; }).join('')}</div>` +
       ms.slice(-20).reverse().map((x) => `<div class="msg${fresh(x) ? ' new' : ''}" style="--a:var(${hue(x.from)})" title="${esc(`${x.from} → ${x.to} : ${x.text}`)}"><b>${nm(x.from)} → ${nm(x.to)}</b><time>${esc(ago(at(x)))}</time><p>${esc(x.text)}</p></div>`).join('')
       : (m.up ? '<div class="none">Aucun message. Les agents peuvent s\'écrire avec les outils MCP « vigie » : envoyer, lire, attendre (la réponse), qui.</div>' : ''));
   seenMail = new Set(ms.map(key));

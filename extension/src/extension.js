@@ -86,7 +86,9 @@ function activate(ctx) {
   let agents = findAgents();
   const data = (lc = liveCwd()) => ({ project: lc, session, skills, routing, hooked, limits, agents, route: route(routing, session?.lastPrompt),
     routes: Object.fromEntries((session?.agents || []).map((a) => [a.id, route(routing, a.lastPrompt)])), now: Date.now(),
-    mail: { port: mailbox.PORT, up: mailUp, messages: lc ? mailbox.recent(os.homedir(), 1000).filter((m) => mailbox.inProject(m, path.resolve(lc))).slice(-100) : [] } });
+    mail: { port: mailbox.PORT, up: mailUp,
+      // En écoute : connu seulement de la fenêtre qui tient la boîte aux lettres (attentes en mémoire).
+      listening: mailUp && lc ? mailbox.who(os.homedir(), lc).filter((a) => a.en_ecoute).map((a) => a.nom) : [], messages: lc ? mailbox.recent(os.homedir(), 1000).filter((m) => mailbox.inProject(m, path.resolve(lc))).slice(-100) : [] } });
   const checkTurns = turnNotifier(), checkHuman = humanNotifier();
   function notifyHuman(m) {
     const txt = m.text.length > 120 ? m.text.slice(0, 119) + '…' : m.text;
