@@ -118,6 +118,9 @@ function wait(home, me, project, secs, gone = () => false, onGone) {
   const now = read(home, me, project);
   if (now.length) return Promise.resolve(now);
   if (waiters.size >= MAX_WAITERS) throw new Error('Trop d\'attentes en cours : réessaie dans un moment.');
+  // Deux instances sous le même nom partagent un curseur : le premier réveillé prendrait les messages de l'autre.
+  if ([...waiters].some((w) => w.home === home && w.me === me && norm(w.project || '') === norm(project || '')))
+    throw new Error(`Un autre agent attend déjà sous le nom « ${me} » dans ce projet : ses messages et les tiens se mélangeraient. Prends un nom propre à cette instance (ex. ${me}-2). Si c'est ta propre attente précédente, réessaie dans une minute.`);
   return new Promise((resolve) => {
     const w = { home, me, project, wake: () => done(true) }, t = setTimeout(() => done(false), s * 1000);
     // Une seule fois (la coupure peut suivre le réveil) ; client parti : plus « en écoute ».
@@ -246,20 +249,32 @@ function serve(home, port = PORT) {
   return server;
 }
 
-// Port déjà pris : demande au serveur en place de céder. Résout { cede, version } ; version null = pas de réponse
-// de Vigie récente (version antérieure à « vigie/ceder », ou autre programme sur le port).
-function claim(home, port = PORT, version = VERSION) {
+// Requête JSON-RPC au serveur en place (autre fenêtre VS Code). Résout le « result », ou null sans réponse exploitable.
+function ask(home, port, m) {
   return new Promise((resolve) => {
-    const none = () => resolve({ cede: false, version: null });
     const req = http.request({ host: '127.0.0.1', port, path: '/mcp', method: 'POST', timeout: 3000,
       headers: { authorization: `Bearer ${token(home)}`, 'content-type': 'application/json' } }, (res) => {
       let s = ''; res.on('data', (c) => { s += c; });
-      res.on('end', () => { try { const r = JSON.parse(s).result; return r ? resolve(r) : none(); } catch { return none(); } });
+      res.on('end', () => { try { resolve(JSON.parse(s).result ?? null); } catch { resolve(null); } });
     });
-    req.on('error', none); req.on('timeout', () => req.destroy());
-    req.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'vigie/ceder', params: { version } }));
+    req.on('error', () => resolve(null)); req.on('timeout', () => req.destroy());
+    req.end(JSON.stringify({ jsonrpc: '2.0', id: 1, ...m }));
   });
 }
+
+// Port déjà pris : demande au serveur en place de céder. Résout { cede, version } ; version null = pas de réponse
+// de Vigie récente (version antérieure à « vigie/ceder », ou autre programme sur le port).
+const claim = (home, port = PORT, version = VERSION) => ask(home, port, { method: 'vigie/ceder', params: { version } })
+  .then((r) => r || { cede: false, version: null });
+
+// Outil appelé depuis une fenêtre qui n'héberge pas le serveur : passe par lui, pour que toutes les écritures
+// (tâches, messages) restent sérialisées dans un seul processus. Rejette avec le message d'erreur de l'outil.
+const remote = (home, tool, args, port = PORT) => ask(home, port, { method: 'tools/call', params: { name: tool, arguments: args } }).then((r) => {
+  const text = r?.content?.[0]?.text;
+  if (typeof text !== 'string') throw new Error(`Vigie : le serveur de la boîte aux lettres (port ${port}) ne répond pas. Recharge les fenêtres VS Code.`);
+  if (r.isError) throw new Error(text);
+  return text;
+});
 
 // Config des agents (src/agents.js, champ mcp). Fichier illisible jamais réécrit, ni si rien ne change.
 // Fichier absent : créé seulement si mcp.create et que le dossier de l'agent existe (agent installé).
@@ -321,4 +336,4 @@ function remove(home) {
   return done;
 }
 
-module.exports = { onListen: (f) => { onListen = f; }, call, inProject, wait, rotate, PORT, box, token, send, read, who, recent, rpc, serve, claim, install, remove, VERSION };
+module.exports = { onListen: (f) => { onListen = f; }, call, inProject, wait, rotate, PORT, box, token, send, read, who, recent, rpc, serve, claim, remote, install, remove, VERSION };

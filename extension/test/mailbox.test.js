@@ -25,6 +25,28 @@ test('port : une version plus récente le récupère, égale ou plus ancienne no
   assert.deepEqual(await mb.claim(h, 47397), { cede: false, version: null }); // personne sur le port
 });
 
+test('remote : une autre fenêtre écrit par le serveur en place (tâche, message qui réveille), erreurs remontées', async () => {
+  const h = tmp(), P = 47396, pr = path.join(h, 'proj');
+  const a = mb.serve(h, P);
+  await new Promise((r) => a.listen(P, '127.0.0.1', r));
+  const woke = mb.wait(h, 'codex-x', pr, 5);
+  assert.match(await mb.remote(h, 'envoyer', { de: 'humain', a: 'codex-x', message: 'go', projet: pr }, P), /codex-x attendait/);
+  assert.equal((await woke)[0].text, 'go');
+  assert.match(await mb.remote(h, 'tache_creer', { de: 'humain', projet: pr, titre: 'Relire' }, P), /#1/);
+  await assert.rejects(mb.remote(h, 'tache_creer', { de: 'humain', projet: pr, titre: '' }, P), /titre/);
+  a.close();
+  await assert.rejects(mb.remote(h, 'qui', {}, 47395), /ne répond pas/); // personne sur le port
+});
+
+test('attendre : un deuxième agent au même nom dans le même projet est refusé, ailleurs non', async () => {
+  const h = tmp(), pr = path.join(h, 'p');
+  const first = mb.wait(h, 'claude-a', pr, 1);
+  assert.throws(() => mb.wait(h, 'claude-a', pr, 1), /même nom|nom « claude-a »/);
+  const other = mb.wait(h, 'claude-a', path.join(h, 'q'), 1); // autre projet : permis
+  await Promise.all([first, other]);
+  await mb.wait(h, 'claude-a', pr, 1); // l'attente précédente finie : de nouveau permis
+});
+
 test('consignes : bloc dans AGENTS.md / GEMINI.md, contenu gardé, une seule fois, retiré à la désinstallation', () => {
   const h = tmp();
   fs.mkdirSync(path.join(h, '.codex')); fs.mkdirSync(path.join(h, '.gemini'));
@@ -194,8 +216,9 @@ test('cloisonnement : un curseur par projet, projet relatif refusé, attente lib
   mb.read(h, 'z', '/p/a'); // boîte vidée : l'attente bloque vraiment
   let cut; const t0 = Date.now(), p = mb.wait(h, 'z', '/p/a', 5, () => false, (f) => (cut = f));
   cut(); assert.deepEqual(await p, []); assert.ok(Date.now() - t0 < 1000);
-  const many = Array.from({ length: 64 }, () => mb.wait(h, 'z', '/p/a', 1));
-  assert.throws(() => mb.wait(h, 'z', '/p/a', 1), /Trop d'attentes/);
+  const idle = (n) => (mb.read(h, n, '/p/a'), n); // boîte vidée pour ce nom : l'attente bloque
+  const many = Array.from({ length: 64 }, (_, i) => mb.wait(h, idle('z' + i), '/p/a', 1));
+  assert.throws(() => mb.wait(h, idle('z64'), '/p/a', 1), /Trop d'attentes/);
   await Promise.all(many);
 });
 

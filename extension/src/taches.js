@@ -1,8 +1,7 @@
 // Tâches partagées entre agents et passage de relais (docs/conception-relais-taches.md).
 // État complet dans ~/.claude/vigie/taches.json, réécrit de façon atomique à chaque changement. Tout est synchrone :
 // deux appels du serveur ne peuvent pas s'entrelacer, la prise d'une tâche a un seul gagnant.
-// shortcut: une tâche posée depuis le panneau d'une autre fenêtre VS Code écrit sans passer par le serveur ; une course
-// avec un agent à la même milliseconde perdrait une écriture. Passer par le serveur HTTP si cela arrive en vrai.
+// Seul le serveur écrit : le panneau d'une fenêtre qui ne l'héberge pas passe par lui (mailbox.remote).
 const fs = require('fs');
 const path = require('path');
 const skillfile = require('./skillfile');

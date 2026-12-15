@@ -75,6 +75,9 @@ function activate(ctx) {
   const views = new Set();
   const DEFAULT_CATS = { dev: 'développement', tests: 'tests', docs: 'documentation', qualite: 'qualité', front: 'front' };
   let session = null, skills = [], routing = null, hooked = false, mailUp = false, mailServer = null, mailWatcher = null, limits = null, terminal = null, watcher, waitDir, timer;
+  // Écriture de l'humain (tâche, message) : par le serveur s'il est dans une autre fenêtre, seul processus qui écrit
+  // taches.json et qui réveille les agents en « attendre ».
+  const tool = (name, args) => (mailServer?.listening ? Promise.resolve().then(() => mailbox.call(home, name, args)) : mailbox.remote(home, name, args));
   const cliTerms = {}, dirWatchers = {}; // terminaux codex/gemini, dossiers de sessions Codex/Gemini surveillés
 
   // CLI (codex, gemini) : PATH de VS Code + dossiers d'installation courants (VS Code lancé depuis le menu n'a pas le PATH du shell).
@@ -98,8 +101,8 @@ function activate(ctx) {
       if (b !== 'Répondre') return;
       const r = await vscode.window.showInputBox({ prompt: `Répondre à ${m.from}`, placeHolder: m.text.slice(0, 100) });
       if (!r?.trim()) return;
-      try { mailbox.send(home, 'humain', m.from, r.trim(), m.project || liveCwd()); post(); }
-      catch (e) { vscode.window.showErrorMessage('Vigie : ' + e.message); }
+      tool('envoyer', { de: 'humain', a: m.from, message: r.trim(), projet: m.project || liveCwd() })
+        .then(() => post(), (e) => vscode.window.showErrorMessage('Vigie : ' + e.message));
     });
   }
   const post = () => {
@@ -478,15 +481,15 @@ function activate(ctx) {
       const to = String(m.reply.to || '').trim(), text = String(m.reply.text || '').trim(), lc = liveCwd();
       const pr = typeof m.reply.project === 'string' && lc && mailbox.inProject({ project: m.reply.project }, lc) ? m.reply.project : lc;
       if (to && text) {
-        try { mailbox.send(home, 'humain', to, text, pr); post(); }
-        catch (e) { v.webview.postMessage({ toast: e.message, error: true }); }
+        tool('envoyer', { de: 'humain', a: to, message: text, projet: pr })
+          .then(() => post(), (e) => v.webview.postMessage({ toast: e.message, error: true }));
       }
     }
     else if (m?.tache && typeof m.tache === 'object') { // tâche posée par l'humain depuis le panneau, même chemin que les agents (validation, messages)
       const lc = liveCwd();
       if (!lc) return v.webview.postMessage({ tkMsg: 'Ouvre un dossier de projet pour créer une tâche.', error: true });
-      try { const r = mailbox.call(home, 'tache_creer', { de: 'humain', projet: lc, titre: String(m.tache.titre || ''), pour: m.tache.pour ? String(m.tache.pour) : undefined }); v.webview.postMessage({ tkMsg: r }); post(); }
-      catch (e) { v.webview.postMessage({ tkMsg: e.message, error: true }); }
+      const args = { de: 'humain', projet: lc, titre: String(m.tache.titre || ''), pour: m.tache.pour ? String(m.tache.pour) : undefined };
+      tool('tache_creer', args).then((r) => { v.webview.postMessage({ tkMsg: r }); post(); }, (e) => v.webview.postMessage({ tkMsg: e.message, error: true }));
     }
     else if (typeof m?.open === 'string') { // seulement un fichier qu'un agent de la session a écrit
       if (!(session?.agents || []).some((a) => (a.files || []).includes(m.open))) return;

@@ -1,7 +1,7 @@
 {
   "name": "vigie",
   "displayName": "Vigie",
-  "version": "0.1.27",
+  "version": "0.1.28",
   "publisher": "Samuel871933",
   "description": "Voir en direct ce que Claude Code consomme : tokens, agents, skills chargées, et router les skills par mots-clés.",
   "license": "MIT",
