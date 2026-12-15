@@ -590,6 +590,7 @@ new EventSource('/events?t=${web}').onmessage = (e) => dispatchEvent(new Message
         else if (r.version === null) vscode.window.showWarningMessage(`Vigie : une version plus ancienne tient encore la boîte aux lettres des agents (port ${mailbox.PORT}) dans une autre fenêtre. Recharge les autres fenêtres VS Code pour passer à la ${mailbox.VERSION}.`);
       });
     });
+    mailbox.onListen(() => { if (!disposed) post(); });
     mailServer.listen(mailbox.PORT, '127.0.0.1', () => { mailUp = true; post(); });
   };
   try {

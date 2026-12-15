@@ -263,3 +263,13 @@ test('install / remove : règle mcp(vigie/*) d\'agy ajoutée sans toucher aux au
   mb.remove(h);
   assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')), { theme: 'x', permissions: { allow: ['read(*)'] } });
 });
+
+test('onListen : le panneau est prévenu au début et à la fin d\'une attente', async () => {
+  const h = tmp(); let n = 0;
+  mb.onListen(() => { n++; });
+  const w = mb.wait(h, 'codex-l', path.resolve('/p/l'), 1);
+  assert.equal(n, 1);
+  await w;
+  assert.equal(n, 2); // le 3e appel (fin du délai d'écoute) est différé et ne retient pas le processus
+  mb.onListen(() => {});
+});

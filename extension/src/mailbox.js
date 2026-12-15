@@ -53,6 +53,9 @@ const forMe = (m, me, project) => (m.to === me || (m.to === 'tous' && !(project 
 const waiters = new Set(), WAIT_MAX = 50, MAX_WAITERS = 64, LISTEN_GAP = 20000;
 // Fin de la dernière attente par agent : entre deux « attendre », un agent qui boucle reste « en écoute » LISTEN_GAP ms.
 const lastWait = new Map();
+// Prévient le panneau quand un agent se met en écoute ou cesse de l'être (début, fin d'attente, fin du délai LISTEN_GAP).
+let onListen = () => {};
+const listenChanged = (later) => { onListen(); if (later) setTimeout(() => onListen(), LISTEN_GAP + 500).unref?.(); };
 const listening = (home, me) => [...waiters].some((w) => w.home === home && w.me === me) || Date.now() - (lastWait.get(`${home}\0${me}`) || 0) < LISTEN_GAP; // 50 s : sous le délai d'outil MCP par défaut de Codex (60 s)
 
 function send(home, from, to, text, project) {
@@ -109,8 +112,8 @@ function wait(home, me, project, secs, gone = () => false, onGone) {
   return new Promise((resolve) => {
     const w = { home, me, project, wake: () => done(true) }, t = setTimeout(() => done(false), s * 1000);
     // Une seule fois (la coupure peut suivre le réveil) ; client parti : plus « en écoute ».
-    function done(got) { if (!waiters.delete(w)) return; clearTimeout(t); if (!gone()) lastWait.set(`${home}\0${me}`, Date.now()); else lastWait.delete(`${home}\0${me}`); resolve(got && !gone() ? read(home, me, project) : []); }
-    waiters.add(w);
+    function done(got) { if (!waiters.delete(w)) return; clearTimeout(t); if (!gone()) lastWait.set(`${home}\0${me}`, Date.now()); else lastWait.delete(`${home}\0${me}`); resolve(got && !gone() ? read(home, me, project) : []); listenChanged(true); }
+    waiters.add(w); listenChanged();
     onGone?.(() => done(false));
   });
 }
@@ -285,4 +288,4 @@ function remove(home) {
   return done;
 }
 
-module.exports = { inProject, wait, rotate, PORT, box, token, send, read, who, recent, rpc, serve, claim, install, remove, VERSION };
+module.exports = { onListen: (f) => { onListen = f; }, inProject, wait, rotate, PORT, box, token, send, read, who, recent, rpc, serve, claim, install, remove, VERSION };
