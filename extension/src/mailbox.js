@@ -41,10 +41,11 @@ const proj = (v) => { if (v === undefined || v === null || v === '') return unde
   if (typeof v !== 'string' || !path.isAbsolute(v.trim())) throw new Error('« projet » : chemin absolu du dossier de travail attendu.');
   return path.resolve(v.trim()); };
 // Message du projet `dir` : envoyé depuis ce dossier (ou un sous-dossier) ; sans projet (ancien message), un nom qui contient le nom du dossier.
-const inProject = (m, dir) => (m.project ? m.project === dir || m.project.startsWith(dir + path.sep) : [m.from, m.to].some((n) => n.includes(path.basename(dir))));
+const norm = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+const inProject = (m, dir) => { const d = norm(path.resolve(dir)); return m.project ? norm(m.project) === d || norm(m.project).startsWith(d + path.sep) : [m.from, m.to].some((n) => n.includes(path.basename(dir))); };
 
 // Message pour `me` : à son nom, ou à « tous » du même projet (sans projet connu : tous), jamais les siens.
-const forMe = (m, me, project) => (m.to === me || (m.to === 'tous' && !(project && m.project && m.project !== project))) && m.from !== me;
+const forMe = (m, me, project) => (m.to === me || (m.to === 'tous' && !(project && m.project && norm(m.project) !== norm(project)))) && m.from !== me;
 // Agents bloqués dans « attendre » : réveillés par send() (même processus que le serveur), pas de relecture périodique.
 const waiters = new Set(), WAIT_MAX = 50, MAX_WAITERS = 64; // 50 s : sous le délai d'outil MCP par défaut de Codex (60 s)
 
@@ -76,7 +77,8 @@ function read(home, me, project) {
   let cur = {};
   try { cur = JSON.parse(fs.readFileSync(cursors(home), 'utf8')) || {}; } catch { /* aucun curseur */ }
   // Un curseur par (nom, projet) : un « lire » dans un projet ne consomme pas les messages d'un autre. Ancienne clé (nom seul) reprise.
-  const key = project ? `${me}\0${project}` : me, at = Number.isInteger(cur[key]) ? cur[key] : cur[me];
+  const key = project ? `${me}\0${norm(project)}` : me;
+  const at = Number.isInteger(cur[key]) ? cur[key] : (project && Number.isInteger(cur[`${me}\0${project}`]) ? cur[`${me}\0${project}`] : cur[me]);
   const from = Math.min(Number.isInteger(at) ? at : 0, msgs.length);
   cur[key] = msgs.length;
   fs.mkdirSync(dir(home), { recursive: true }); // premier « lire » avant tout message
@@ -109,7 +111,7 @@ function who(home) {
 
 const str = (d) => ({ type: 'string', description: d });
 const TOOLS = [
-  { name: 'envoyer', description: 'Envoie un message à un autre agent (Claude Code, Codex, Gemini…) ou à « tous ». Si tu attends une réponse, appelle ensuite « attendre ». Choisis un nom stable pour toi, par exemple « claude-<projet> », « codex-<projet> » ou « gemini-<projet> », et réutilise-le à chaque appel.',
+  { name: 'envoyer', description: 'Envoie un message à un autre agent (Claude Code, Codex, Gemini, Antigravity…) ou à « tous ». Si tu attends une réponse, appelle ensuite « attendre ». Choisis un nom stable pour toi, par exemple « claude-<projet> », « codex-<projet> », « gemini-<projet> » ou « antigravity-<projet> », et réutilise-le à chaque appel.',
     inputSchema: { type: 'object', properties: { de: str('Ton nom stable'), a: str('Nom du destinataire, ou « tous » (tous les agents du même projet)'), message: str('Texte du message'), projet: str('Chemin absolu de ton dossier de travail (le projet)') }, required: ['de', 'a', 'message', 'projet'] } },
   { name: 'lire', description: 'Lit les nouveaux messages qui te sont adressés (ou à « tous »). Appelle-le au début d\'une tâche, et quand tu attends une réponse.',
     inputSchema: { type: 'object', properties: { moi: str('Ton nom stable'), projet: str('Chemin absolu de ton dossier de travail (le projet)') }, required: ['moi', 'projet'] } },
@@ -183,7 +185,7 @@ function edit(home, m, fn) {
   let n;
   if (m.toml) n = fn(s);
   else {
-    let c; try { c = JSON.parse(s === '' && m.create ? '{}' : s); } catch { return false; }
+    let c; try { c = JSON.parse(s.trim() === '' && m.create ? '{}' : s); } catch { return false; }
     if (!c || typeof c !== 'object' || Array.isArray(c) || !fn(c)) return false;
     n = JSON.stringify(c, null, 2) + '\n';
   }

@@ -5,10 +5,15 @@ const path = require('path');
 const { cost } = require('./pricing');
 
 // Dossier du projet : slug de ~/.gemini/projects.json, sinon le dossier tmp/* dont .project_root est le cwd.
+const norm = (p) => { const r = path.resolve(p); return process.platform === 'win32' ? r.toLowerCase() : r; };
 function geminiDir(home, cwd) {
-  const tmp = path.join(home, '.gemini', 'tmp'), abs = path.resolve(cwd);
-  try { const slug = JSON.parse(fs.readFileSync(path.join(home, '.gemini', 'projects.json'), 'utf8')).projects?.[abs]; if (slug) return path.join(tmp, slug); } catch { /* pas de registre */ }
-  try { for (const d of fs.readdirSync(tmp)) { try { if (fs.readFileSync(path.join(tmp, d, '.project_root'), 'utf8').trim() === abs) return path.join(tmp, d); } catch { /* autre */ } } } catch { /* pas de Gemini */ }
+  const tmp = path.join(home, '.gemini', 'tmp'), abs = norm(cwd);
+  try {
+    const ps = JSON.parse(fs.readFileSync(path.join(home, '.gemini', 'projects.json'), 'utf8')).projects || {};
+    const slug = ps[path.resolve(cwd)] || Object.entries(ps).find(([k]) => norm(k) === abs)?.[1];
+    if (slug) return path.join(tmp, slug);
+  } catch { /* pas de registre */ }
+  try { for (const d of fs.readdirSync(tmp)) { try { if (norm(fs.readFileSync(path.join(tmp, d, '.project_root'), 'utf8').trim()) === abs) return path.join(tmp, d); } catch { /* autre */ } } } catch { /* pas de Gemini */ }
   return null;
 }
 

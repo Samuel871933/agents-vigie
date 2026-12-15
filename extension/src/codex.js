@@ -33,14 +33,15 @@ function lastWrite(file) {
 }
 
 // Rollouts du projet (cwd exact) écrits depuis moins de `within` ms, le plus récent d'abord.
+const norm = (p) => { const r = path.resolve(p); return process.platform === 'win32' ? r.toLowerCase() : r; };
 function findCodexSessions(home, cwd, within = 0) {
-  const root = path.join(home, '.codex', 'sessions'), all = [];
+  const root = path.join(home, '.codex', 'sessions'), all = [], target = norm(cwd);
   const walk = (d) => { try { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
     const f = path.join(d, e.name);
     if (e.isDirectory()) walk(f); else if (e.name.endsWith('.jsonl')) { try { all.push({ f, t: lastWrite(f) }); } catch { /* disparu */ } }
   } } catch { /* pas de dossier Codex */ } };
   walk(root);
-  return all.filter((x) => Date.now() - x.t < within).sort((a, b) => b.t - a.t).filter((x) => headCwd(x.f) === cwd).map((x) => x.f);
+  return all.filter((x) => Date.now() - x.t < within).sort((a, b) => b.t - a.t).filter((x) => { const c = headCwd(x.f); return c && norm(c) === target; }).map((x) => x.f);
 }
 
 // Rollout → forme de session de transcript.js. Les compteurs token_count sont cumulatifs : le dernier gagne.

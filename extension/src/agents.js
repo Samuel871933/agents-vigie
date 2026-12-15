@@ -5,6 +5,7 @@ const path = require('path');
 const { parseSession, findSessions } = require('./transcript');
 const { parseCodex, findCodexSessions, lastWrite } = require('./codex');
 const { parseGemini, findGeminiSessions } = require('./gemini');
+const { parseAntigravity, findAntigravitySessions, lastWrite: lastWriteAgy } = require('./antigravity');
 
 // mtime (facultatif) : dernière écriture d'une session quand le mtime du fichier ment (fichier gardé ouvert).
 // mcp.json : objet mis dans mcpServers.vigie d'un fichier JSON ; mcp.toml : bloc entre marqueurs ; create : fichier créé s'il manque (dossier de l'agent présent).
@@ -19,4 +20,8 @@ module.exports = [
     cli: 'gemini', chat: { ext: 'google.geminicodeassist', command: 'cloudcode.gemini.chatView.focus' },
     // Gemini CLI et Code Assist lisent ~/.gemini/settings.json ; httpUrl = transport HTTP streamable.
     mcp: { file: '.gemini/settings.json', create: true, json: (url, tk) => ({ httpUrl: url, headers: { Authorization: `Bearer ${tk}` } }) } },
+  { kind: 'antigravity', label: 'Antigravity', parse: parseAntigravity, find: findAntigravitySessions, mtime: lastWriteAgy, watch: '.gemini/antigravity/brain',
+    cli: 'agy',
+    // Antigravity lit ~/.gemini/config/mcp_config.json ; url = transport HTTP streamable.
+    mcp: { file: '.gemini/config/mcp_config.json', create: true, json: (url, tk) => ({ url, headers: { Authorization: `Bearer ${tk}` } }) } },
 ];

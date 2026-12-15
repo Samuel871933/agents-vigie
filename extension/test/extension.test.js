@@ -8,7 +8,7 @@ const Module = require('module');
 
 const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-e-'));
 // Faux home : l'installation écrit dans ~/.claude, jamais dans celui de la machine.
-const home = (process.env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-h-')));
+const home = (process.env.USERPROFILE = process.env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-h-')));
 const us = path.join(home, '.claude', 'skills', 'perso');
 fs.mkdirSync(us, { recursive: true });
 fs.writeFileSync(path.join(us, 'SKILL.md'), '---\nname: perso\ndescription: d\n---\nCorps perso\n');
@@ -48,7 +48,8 @@ test('installRouter: hook global vers ~/.claude/vigie, idempotent, config global
   commands['vigie.installRouter']();
   const st = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
   assert.equal(st.hooks.UserPromptSubmit.length, 1);
-  assert.equal(st.hooks.UserPromptSubmit[0].hooks[0].command, `node '${path.join(home, '.claude', 'vigie', 'router.js')}'`);
+  const expCmd = (p) => (process.platform === 'win32' ? `node "${p}"` : `node '${p}'`);
+  assert.equal(st.hooks.UserPromptSubmit[0].hooks[0].command, expCmd(path.join(home, '.claude', 'vigie', 'router.js')));
   assert.equal(st.hooks.SubagentStart.length, 1);
   assert.equal(st.hooks.PreToolUse.length, 1);
   assert.equal(st.hooks.PreToolUse[0].matcher, 'Task|Agent');
@@ -107,7 +108,7 @@ test('installLimits: enveloppe la status line existante, idempotent ; le script 
   commands['vigie.installLimits']();
   const dir = path.join(home, '.claude', 'vigie'), sl = path.join(dir, 'statusline.js');
   const after = JSON.parse(fs.readFileSync(f, 'utf8'));
-  assert.equal(after.statusLine.command, `node '${sl}'`);
+  assert.equal(after.statusLine.command, process.platform === 'win32' ? `node "${sl}"` : `node '${sl}'`);
   assert.ok(after.hooks.UserPromptSubmit, 'hooks gardés');
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'statusline-prev.json'), 'utf8')).command, 'echo ancienne');
   const rl = { five_hour: { used_percentage: 42, resets_at: 1 }, seven_day: { used_percentage: 7, resets_at: 2 } };

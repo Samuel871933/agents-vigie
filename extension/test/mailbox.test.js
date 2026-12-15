@@ -56,7 +56,7 @@ test('install / remove : ~/.claude.json et ~/.codex/config.toml, idempotent, con
   assert.equal(cj.mcpServers.autre.command, 'x');
   const toml = fs.readFileSync(path.join(h, '.codex', 'config.toml'), 'utf8');
   assert.ok(toml.includes('[mcp_servers.vigie]\nurl = "http://127.0.0.1:47321/mcp"\nhttp_headers = { "Authorization" = "Bearer ' + tk + '" }'));
-  assert.equal(fs.statSync(path.join(h, '.claude', 'vigie', 'mcp-token')).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(h, '.claude', 'vigie', 'mcp-token')).mode & 0o777, 0o600);
   assert.equal(mb.remove(h).length, 2);
   assert.deepEqual(mb.remove(h), []);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(h, '.claude.json'), 'utf8')), { numStartups: 3, mcpServers: { autre: { type: 'stdio', command: 'x' } } });
@@ -128,6 +128,11 @@ test('projet : messages rangés par dossier, « tous » limité au projet', () =
   assert.deepEqual(all.filter((m) => mb.inProject(m, '/p/gamma')).map((m) => m.text), ['ancien']); // sans projet : d'après le nom
   assert.deepEqual(mb.read(h, 'codex-a', '/p/alpha').map((m) => m.text), ['x']);
   assert.deepEqual(mb.read(h, 'claude-a').map((m) => m.text), ['y', 'z']); // sans projet : tout « tous » reçu
+  if (process.platform === 'win32') {
+    mb.send(h, 'codex-w', 'tous', 'casse', 'C:\\Proj\\Demo');
+    assert.deepEqual(mb.read(h, 'claude-w', 'c:\\proj\\demo').map((m) => m.text), ['casse']);
+    assert.ok(mb.inProject({ from: 'codex-w', to: 'tous', project: 'C:\\Proj\\Demo' }, 'c:\\proj\\demo'));
+  }
 });
 
 test('attendre : rend la main dès qu\'un message arrive, sinon après le délai, rien perdu si le client est parti', async () => {

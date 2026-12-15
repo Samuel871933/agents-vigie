@@ -16,8 +16,9 @@ function uninstall(home = os.homedir(), cwd) {
   let st = null;
   try { st = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* absent ou illisible : jamais réécrit */ }
   if (st) {
-    // Compare les commandes (pas le JSON, où Windows double les antislashs) ; dir + sep évite vigie-x/.
-    const ours = (x) => [x.command, ...(x.hooks || []).map((h) => h.command)].some((c) => String(c || '').includes(dir + path.sep));
+    // Compare les commandes (pas le JSON, où Windows double les antislashs) ; dir + / évite vigie-x/.
+    const norm = (s) => String(s || '').replace(/\\/g, '/'), prefix = norm(dir) + '/';
+    const ours = (x) => [x.command, ...(x.hooks || []).map((h) => h.command)].some((c) => norm(c).includes(prefix));
     let changed = false;
     for (const [ev, list] of Object.entries(st.hooks || {})) {
       if (!Array.isArray(list) || !list.some(ours)) continue;
