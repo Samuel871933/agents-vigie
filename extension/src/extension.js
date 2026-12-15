@@ -505,10 +505,22 @@ new EventSource('/events?t=${web}').onmessage = (e) => dispatchEvent(new Message
   if (!ctx.globalState.get('limitsInstalled')) try { installLimits(true); ctx.globalState.update('limitsInstalled', true); } catch (e) { console.error('Vigie', e); }
   // Boîte aux lettres MCP : config des clients à jour, serveur sur le port fixe (une autre fenêtre peut déjà l'héberger), interface relue sur événement.
   try { mailbox.install(home); } catch (e) { console.error('Vigie', e); }
-  try {
+  // Port pris par une autre fenêtre : une version plus ancienne de Vigie nous le cède ; trop ancienne pour céder, on prévient.
+  const listen = (claim) => {
     mailServer = mailbox.serve(home);
-    mailServer.on('error', (e) => { mailUp = e.code === 'EADDRINUSE'; mailServer = null; post(); });
+    mailServer.on('ceded', () => { mailServer = null; });
+    mailServer.on('error', (e) => {
+      mailUp = e.code === 'EADDRINUSE'; mailServer = null; post();
+      if (claim && mailUp) mailbox.claim(home).then((r) => {
+        if (disposed) return;
+        if (r.cede) setTimeout(() => { if (!disposed) listen(false); }, 300);
+        else if (r.version === null) vscode.window.showWarningMessage(`Vigie : une version plus ancienne tient encore la boîte aux lettres des agents (port ${mailbox.PORT}) dans une autre fenêtre. Recharge les autres fenêtres VS Code pour passer à la ${mailbox.VERSION}.`);
+      });
+    });
     mailServer.listen(mailbox.PORT, '127.0.0.1', () => { mailUp = true; post(); });
+  };
+  try {
+    listen(true);
     fs.mkdirSync(HOOK_DIR, { recursive: true });
     mailWatcher = fs.watch(HOOK_DIR, (_, f) => { if (f === 'mailbox.jsonl') post(); });
     mailWatcher.on('error', () => { mailWatcher?.close(); mailWatcher = null; });

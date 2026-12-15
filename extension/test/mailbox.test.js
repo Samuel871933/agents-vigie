@@ -9,6 +9,22 @@ const mb = require('../src/mailbox');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-mb-'));
 const call = (home, name, args) => mb.rpc(home, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
 
+test('port : une version plus récente le récupère, égale ou plus ancienne non', async () => {
+  const h = tmp(), P = 47398;
+  const a = mb.serve(h, P);
+  await new Promise((r) => a.listen(P, '127.0.0.1', r));
+  let ceded = false; a.on('ceded', () => { ceded = true; });
+  assert.deepEqual(await mb.claim(h, P, mb.VERSION), { version: mb.VERSION, cede: false });
+  assert.equal((await mb.claim(h, P, '0.0.1')).cede, false);
+  assert.equal(ceded, false);
+  assert.equal((await mb.claim(h, P, '99.0.0')).cede, true);
+  assert.equal(ceded, true);
+  const b = mb.serve(h, P);
+  await new Promise((r, j) => { b.on('error', j); b.listen(P, '127.0.0.1', r); });
+  b.close();
+  assert.deepEqual(await mb.claim(h, 47397), { cede: false, version: null }); // personne sur le port
+});
+
 test('envoyer / lire : curseur par lecteur, diffusion, pas ses propres messages', () => {
   const h = tmp();
   mb.send(h, 'claude-a', 'codex-b', 'salut');

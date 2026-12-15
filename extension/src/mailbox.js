@@ -7,6 +7,9 @@ const crypto = require('crypto');
 const skillfile = require('./skillfile');
 
 const PORT = 47321, URL_MCP = `http://127.0.0.1:${PORT}/mcp`, MAX_TEXT = 20000, MAX_BODY = 256 * 1024, MAX_BOX = 2 * 1024 * 1024, KEEP = 1000;
+const VERSION = require('../package.json').version;
+// a plus récente que b (x.y.z numériques).
+const newer = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 const dir = (home) => path.join(home, '.claude', 'vigie');
 const box = (home) => path.join(dir(home), 'mailbox.jsonl');
 const cursors = (home) => path.join(dir(home), 'mailbox-read.json');
@@ -145,7 +148,9 @@ function rpc(home, m, ctx) {
   if (m.method.startsWith('notifications/') || m.id === undefined) return null;
   const ok = (result) => ({ jsonrpc: '2.0', id: m.id, result }), ko = (code, message) => ({ jsonrpc: '2.0', id: m.id, error: { code, message } });
   const p = m.params || {};
-  if (m.method === 'initialize') return ok({ protocolVersion: typeof p.protocolVersion === 'string' ? p.protocolVersion : '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'vigie', version: '0.1.2' }, instructions: INSTRUCTIONS });
+  if (m.method === 'initialize') return ok({ protocolVersion: typeof p.protocolVersion === 'string' ? p.protocolVersion : '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'vigie', version: VERSION }, instructions: INSTRUCTIONS });
+  // Une fenêtre avec une version plus récente de Vigie demande le port : on le lui cède (voir serve et claim).
+  if (m.method === 'vigie/ceder') return ok({ version: VERSION, cede: newer(p.version, VERSION) });
   if (m.method === 'ping') return ok({});
   if (m.method === 'tools/list') return ok({ tools: TOOLS });
   if (m.method === 'tools/call') {
@@ -175,6 +180,8 @@ function serve(home, port = PORT) {
       const ctx = { gone: () => closed, onGone: (f) => res.on('close', f) };
       Promise.all((Array.isArray(m) ? m : [m]).map((x) => rpc(home, x, ctx))).then((rs) => {
         const r = Array.isArray(m) ? rs.filter(Boolean) : rs[0];
+        // Port cédé : on cesse d'écouter tout de suite ; les « attendre » en cours finissent et les agents reviennent sur le nouveau serveur.
+        if (r?.result?.cede === true && m.method === 'vigie/ceder') { server.close(); server.emit('ceded'); }
         if (closed) return;
         if (r === null || (Array.isArray(r) && !r.length)) return res.writeHead(202).end();
         res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(r));
@@ -183,6 +190,21 @@ function serve(home, port = PORT) {
   });
   server.unref();
   return server;
+}
+
+// Port déjà pris : demande au serveur en place de céder. Résout { cede, version } ; version null = pas de réponse
+// de Vigie récente (version antérieure à « vigie/ceder », ou autre programme sur le port).
+function claim(home, port = PORT, version = VERSION) {
+  return new Promise((resolve) => {
+    const none = () => resolve({ cede: false, version: null });
+    const req = http.request({ host: '127.0.0.1', port, path: '/mcp', method: 'POST', timeout: 3000,
+      headers: { authorization: `Bearer ${token(home)}`, 'content-type': 'application/json' } }, (res) => {
+      let s = ''; res.on('data', (c) => { s += c; });
+      res.on('end', () => { try { const r = JSON.parse(s).result; return r ? resolve(r) : none(); } catch { return none(); } });
+    });
+    req.on('error', none); req.on('timeout', () => req.destroy());
+    req.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'vigie/ceder', params: { version } }));
+  });
 }
 
 // Config des agents (src/agents.js, champ mcp). Fichier illisible jamais réécrit, ni si rien ne change.
@@ -234,4 +256,4 @@ function remove(home) {
   return done;
 }
 
-module.exports = { inProject, wait, rotate, PORT, box, token, send, read, who, recent, rpc, serve, install, remove };
+module.exports = { inProject, wait, rotate, PORT, box, token, send, read, who, recent, rpc, serve, claim, install, remove, VERSION };
