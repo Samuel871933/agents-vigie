@@ -48,7 +48,7 @@ function findCodexSessions(home, cwd, within = 0) {
 // input_tokens inclut cached_input_tokens (on les sépare) ; output_tokens inclut le raisonnement.
 function parseCodex(file) {
   const files = [], changed = [], events = [], byId = new Map();
-  let sessionId = null, parent = null, nickname = '', start = '', model = 'unknown', usage = null, context = 0, lastPrompt = '', done = false, requests = 0, conv = 0, tool = 0;
+  let sessionId = null, parent = null, nickname = '', start = '', model = 'unknown', effort = '', usage = null, context = 0, lastPrompt = '', done = false, requests = 0, conv = 0, tool = 0;
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch { text = ''; }
   const len = (x) => (typeof x === 'string' ? x.length : JSON.stringify(x ?? '').length);
@@ -59,7 +59,7 @@ function parseCodex(file) {
     if (!p || typeof p !== 'object') continue;
     const t = e.timestamp || '';
     if (e.type === 'session_meta') { if (!sessionId) { sessionId = p.id || null; start = p.timestamp || t; parent = p.parent_thread_id || null; nickname = p.agent_nickname || ''; } } // un fork recopie la session_meta du parent : seule la 1re compte
-    else if (e.type === 'turn_context' && p.model) model = p.model;
+    else if (e.type === 'turn_context' && p.model) { model = p.model; if (typeof p.effort === 'string') effort = p.effort; }
     else if (e.type === 'event_msg') {
       if (p.type === 'task_started') done = false;
       else if (p.type === 'task_complete' || p.type === 'turn_aborted') done = true;
@@ -91,7 +91,7 @@ function parseCodex(file) {
   const u = usage || {}, cached = u.cached_input_tokens || 0;
   const totals = { input: Math.max(0, (u.input_tokens || 0) - cached), output: u.output_tokens || 0, cacheRead: cached, cacheWrite: u.cache_write_input_tokens || 0 };
   const usd = usage ? cost(model, { input_tokens: totals.input, output_tokens: totals.output, cache_read_input_tokens: cached, cache_creation_input_tokens: totals.cacheWrite }) : 0;
-  return { sessionId: sessionId || path.basename(file, '.jsonl'), start, kind: 'codex', parent, nickname, totals, byModel: usage ? { [model]: { ...totals } } : {}, agents: [], files: [...new Set((changed.length ? changed : files).reverse())].slice(0, 50), skills: [], leadSkills: [], leadModels: usage ? [model] : [],
+  return { sessionId: sessionId || path.basename(file, '.jsonl'), start, kind: 'codex', parent, nickname, totals, byModel: usage ? { [model]: { ...totals } } : {}, agents: [], files: [...new Set((changed.length ? changed : files).reverse())].slice(0, 50), skills: [], leadSkills: [], leadModels: usage ? [model] : [], leadEffort: effort,
     leadCost: usd ?? 0, boot: [], todos: [], requests, context, lastPrompt, done, cost: usd ?? 0, priced: usd !== null,
     origin: { idx: 0, mem: 0, mcp: 0, skill: 0, tool: Math.round(tool / 3.5), conv: Math.round(conv / 3.5) }, events: events.reverse().slice(0, 300) };
 }

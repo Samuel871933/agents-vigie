@@ -251,3 +251,18 @@ test('latestCwd : premier cwd de la conversation la plus récente, null si trop 
   assert.equal(latestCwd(root, 60000), null);
   assert.equal(latestCwd(path.join(root, 'absent'), 60000), null);
 });
+
+test('effort : la dernière requête API journalisée (Claude) et turn_context (Codex) arrivent sur la carte lead', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-eff-')), f = path.join(dir, 's.jsonl');
+  fs.writeFileSync(f, [
+    { type: 'api-request-blob', sessionId: 's', message: { output_config: { effort: 'high' } } },
+    { type: 'api-request-blob', sessionId: 's', message: { output_config: { effort: 'medium' } } },
+    { type: 'assistant', sessionId: 's', timestamp: '2026-12-10T14:18:20.000Z', message: { id: 'm1', model: 'claude-x', stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 2 }, content: [] } },
+  ].map((e) => JSON.stringify(e)).join('\n'));
+  const s = parseSession(f);
+  assert.strictEqual(s.leadEffort, 'medium');
+  const { parseCodex } = require('../src/codex'), cf = path.join(dir, 'c.jsonl');
+  fs.writeFileSync(cf, [JSON.stringify({ timestamp: '1', type: 'session_meta', payload: { id: 'c' } }), JSON.stringify({ timestamp: '2', type: 'turn_context', payload: { model: 'gpt-x', effort: 'low' } })].join('\n'));
+  const m = mergeSessions([{ ...s, mtime: 1 }, { ...parseCodex(cf), mtime: 2 }]);
+  assert.deepEqual(m.agents.filter((a) => a.lead).map((a) => a.effort).sort(), ['low', 'medium']);
+});

@@ -195,6 +195,7 @@
   .agent.run .st{opacity:1;box-shadow:0 0 6px var(--a);animation:blink 1.4s infinite}
   .agent b{color:var(--a);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .agent .meta,.agent .now{font:10.5px var(--mono);color:var(--mute)}
+  .agent .eff{font:500 10px var(--mono);border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:2px;color:var(--mute);vertical-align:1px}
   .agent .now{grid-column:2/4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .agent.run .now{color:var(--acc-txt)}
   .sks{grid-column:2/4;display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
@@ -402,7 +403,7 @@ const OR = [['sys', 'Prompt système + outils', '--c1'], ['mem', 'CLAUDE.md / m�
 // Agents en arbre (transcript.js mergeSessions) : chaque conversation est un lead suivi de ses sous-agents ; couleur, dernier outil, dernière skill.
 function agentsOf({ session: s, now }) {
   if (!s) return [];
-  const list = s.agents.map((a) => ({ id: a.id, sid: a.sid, lead: !!a.lead, depth: a.depth || 0, parent: a.parent, name: a.description || a.id, models: a.models || [], tok: sum(a.totals), cost: a.cost, origin: a.origin, context: a.context, skills: a.skills || [], files: a.files || [], mtime: a.mtime, done: a.done, lastPrompt: a.lastPrompt }));
+  const list = s.agents.map((a) => ({ id: a.id, sid: a.sid, lead: !!a.lead, depth: a.depth || 0, parent: a.parent, name: a.description || a.id, models: a.models || [], effort: a.effort || '', tok: sum(a.totals), cost: a.cost, origin: a.origin, context: a.context, skills: a.skills || [], files: a.files || [], mtime: a.mtime, done: a.done, lastPrompt: a.lastPrompt }));
   const names = Object.fromEntries(list.map((a) => [a.id, a.name]));
   list.forEach((a, i) => {
     a.up = names[a.parent] || '';
@@ -562,7 +563,7 @@ function renderLive(d, agents) {
   const owners = new Map(); agents.filter((a) => a.run).forEach((a) => new Set(a.files.map(key)).forEach((k) => owners.set(k, (owners.get(k) || 0) + 1)));
   const rel = (p) => (d.project && p.toLowerCase().startsWith(d.project.toLowerCase()) ? p.slice(d.project.length).replace(/^[\\/]+/, '') : p);
   const fls = (a) => !a.files.length ? '' : `<div class="fls">${a.files.slice(0, 6).map((p) => { const x = owners.get(key(p)) > 1; return `<button class="${x ? 'clash' : ''}" data-file="${esc(p)}" title="${esc(p)}${x ? '\n⚠ modifié aussi par un autre agent actif' : ''}\nClic : voir le diff">${x ? '⚠ ' : ''}${esc(rel(p).split(/[\\/]/).pop())}</button>`; }).join('')}${a.files.length > 6 ? `<em>+${a.files.length - 6}</em>` : ''}</div>`;
-  $('agents').innerHTML = agents.map((a) => `<div class="agent${a.run ? ' run' : ''}${focus === a.name ? ' sel' : ''}${hov.a === a.name || (hov.s && a.skills.includes(hov.s)) ? ' lit' : ''}" data-a="${esc(a.name)}" data-k="${esc(a.skills.join('\n'))}" style="--a:var(${a.color});margin-left:${Math.min(a.depth, 4) * 18}px" title="${a.up ? `Sous-agent de ${esc(a.up)}. ` : ''}Clic : son terminal (Chronologie)"><span class="st"></span><b title="${esc(a.name)}">${a.depth ? '<span class="up">↳</span>' : ''}${esc(a.name)}</b>` +
+  $('agents').innerHTML = agents.map((a) => `<div class="agent${a.run ? ' run' : ''}${focus === a.name ? ' sel' : ''}${hov.a === a.name || (hov.s && a.skills.includes(hov.s)) ? ' lit' : ''}" data-a="${esc(a.name)}" data-k="${esc(a.skills.join('\n'))}" style="--a:var(${a.color});margin-left:${Math.min(a.depth, 4) * 18}px" title="${a.up ? `Sous-agent de ${esc(a.up)}. ` : ''}Clic : son terminal (Chronologie)"><span class="st"></span><b title="${esc(a.name)}">${a.depth ? '<span class="up">↳</span>' : ''}${esc(a.name)}${a.effort ? ` <span class="eff" title="Niveau d'effort de sa dernière requête">${esc(a.effort)}</span>` : ''}</b>` +
     `<span class="meta">${esc(a.models.map(short).join('/') || '?')} · <span title="Tokens cumulés sur toutes ses requêtes (hors cache relu), pas la taille de son contexte">${fmt(a.tok)} cumulés</span> · <span class="usd">${usd(a.cost || 0)}</span>${a.sid && !a.run && !vscode.web ? `<button class="hide" data-hide="${esc(a.sid)}" title="Masquer cette conversation et ses sous-agents (elle revient si elle reprend)" aria-label="Masquer ${esc(a.name)}">✕</button>` : ''}</span>` +
     `<span class="now" title="${a.last ? esc(`${a.last.tool}(${a.last.detail})`) : ''}">${a.last ? esc(`${a.last.tool}(${a.last.detail})`) : 'pas encore lancé'}${a.run ? '' : ' · terminé'}</span>` +
     `<div class="sks">${a.skills.length ? a.skills.map((k) => `<span class="${a.cur === k ? 'on' : ''}">${esc(k.replace(/^[^:]+:/, ''))}</span>`).join('') : '<em>aucune skill</em>'}</div>${fls(a)}</div>`).join('') || '<div class="empty">—</div>';

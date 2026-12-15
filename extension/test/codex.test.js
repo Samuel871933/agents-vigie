@@ -10,7 +10,7 @@ const line = (timestamp, type, payload) => JSON.stringify({ timestamp, type, pay
 const tc = (t, i, c, o, last) => line(t, 'event_msg', { type: 'token_count', info: { total_token_usage: { input_tokens: i, cached_input_tokens: c, cache_write_input_tokens: 0, output_tokens: o, total_tokens: i + o }, last_token_usage: { input_tokens: last } } });
 const rollout = (cwd, id) => [
   line('2026-01-01T10:00:00Z', 'session_meta', { id, timestamp: '2026-01-01T10:00:00Z', cwd }),
-  line('2026-01-01T10:00:01Z', 'turn_context', { model: 'gpt-x' }),
+  line('2026-01-01T10:00:01Z', 'turn_context', { model: 'gpt-x', effort: 'low' }),
   line('2026-01-01T10:00:01Z', 'event_msg', { type: 'task_started' }),
   line('2026-01-01T10:00:02Z', 'event_msg', { type: 'user_message', message: 'fais le truc' }),
   'pas du json',
