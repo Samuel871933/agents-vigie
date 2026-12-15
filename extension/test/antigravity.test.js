@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { findAntigravitySessions, parseAntigravity } = require('../src/antigravity');
+const { findAntigravitySessions, parseAntigravity, readSummaries } = require('../src/antigravity');
 const mb = require('../src/mailbox');
 
 const jl = (...l) => l.map((e) => JSON.stringify(e)).join('\n') + '\n';
@@ -65,6 +65,43 @@ test('antigravity: projet trouvé via conversation_summaries.db, transcript anal
   assert.strictEqual(sub.done, false);
   assert.strictEqual(sub.priced, false);
   fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('antigravity: nouvelle conversation en mode WAL vue sans checkpoint (cache + repli sans node:sqlite)', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vigie-agy-wal-'));
+  const cwd = path.join(home, 'mon-projet');
+  fs.mkdirSync(cwd, { recursive: true });
+  const agy = path.join(home, '.gemini', 'antigravity');
+  const id1 = '11111111-2222-3333-4444-555555555555';
+  const id2 = '22222222-3333-4444-5555-666666666666';
+  for (const id of [id1, id2]) {
+    fs.mkdirSync(path.join(agy, 'brain', id, '.system_generated', 'logs'), { recursive: true });
+    fs.writeFileSync(path.join(agy, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl'), jl(
+      { step_index: 0, type: 'USER_INPUT', created_at: new Date().toISOString(), content: 'salut' },
+    ));
+  }
+
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(path.join(agy, 'conversation_summaries.db'));
+  try {
+    db.exec('PRAGMA journal_mode=WAL');
+    db.exec('CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, workspace_uris text NOT NULL, status text NOT NULL DEFAULT "", parent_conversation_id text NOT NULL DEFAULT "", agent_name text NOT NULL DEFAULT "")');
+    const ins = db.prepare('INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?)');
+    ins.run(id1, JSON.stringify([pathToFileURL(cwd).href]), 'CASCADE_RUN_STATUS_IDLE', '', '');
+
+    assert.strictEqual(findAntigravitySessions(home, cwd, 60000).length, 1);
+    assert.ok(readSummaries(agy, { noSqlite: true }).has(id1));
+
+    // Nouvelle conversation écrite uniquement dans -wal (connexion toujours ouverte, pas de checkpoint).
+    ins.run(id2, JSON.stringify([pathToFileURL(cwd).href]), 'CASCADE_RUN_STATUS_RUNNING', '', '');
+    assert.strictEqual(findAntigravitySessions(home, cwd, 60000).length, 2);
+    const rawMap = readSummaries(agy, { noSqlite: true });
+    assert.ok(rawMap.has(id1));
+    assert.ok(rawMap.has(id2));
+  } finally {
+    db.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test('antigravity MCP: ~/.gemini/config/mcp_config.json créé ou initialisé si vide, réglages gardés', () => {

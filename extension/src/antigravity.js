@@ -14,41 +14,49 @@ function uriPath(u) {
 // Métadonnées des conversations depuis conversation_summaries.db : { workspace_uris, status, parent_conversation_id, agent_name }.
 // Utilise node:sqlite si présent (Node ≥ 22.5), sinon lecture texte de secours pour les environnements Electron plus anciens.
 let dbMemo = { k: '', map: new Map() };
-function readSummaries(agyDir) {
+function readSummaries(agyDir, opts = {}) {
   const f = path.join(agyDir, 'conversation_summaries.db');
+  const wal = `${f}-wal`;
   let st;
   try { st = fs.statSync(f); } catch { return new Map(); }
-  const k = `${f}:${st.size}:${st.mtimeMs}`;
+  let wst = null;
+  try { wst = fs.statSync(wal); } catch { /* pas de journal WAL */ }
+  const k = `${f}:${st.size}:${st.mtimeMs}|${wst ? `${wst.size}:${wst.mtimeMs}` : ''}|${opts.noSqlite ? 'raw' : ''}`;
   if (k === dbMemo.k) return dbMemo.map;
   const map = new Map();
-  try {
-    const { DatabaseSync } = require('node:sqlite');
-    const db = new DatabaseSync(f, { readOnly: true });
+  let ok = false;
+  if (!opts.noSqlite) {
     try {
-      const rows = db.prepare('SELECT conversation_id, workspace_uris, status, parent_conversation_id, agent_name FROM conversation_summaries').all();
-      for (const r of rows) {
-        let uris = [];
-        try { uris = JSON.parse(r.workspace_uris || '[]'); } catch { /* invalide */ }
-        map.set(r.conversation_id, {
-          paths: Array.isArray(uris) ? uris.map(uriPath).filter(Boolean) : [],
-          status: r.status || '',
-          parent: r.parent_conversation_id || null,
-          nickname: r.agent_name || '',
-        });
-      }
-    } finally { db.close(); }
-  } catch {
-    // Repli sans node:sqlite : repère les couples UUID + tableau JSON ["file:///..."] dans le fichier SQLite.
-    try {
-      const raw = fs.readFileSync(f).toString('latin1');
-      const re = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})[\s\S]{0,600}?(\["file:\/\/\/[^"\]]+"(?:,"file:\/\/\/[^"\]]+")*\])/g;
+      const { DatabaseSync } = require('node:sqlite');
+      const db = new DatabaseSync(f, { readOnly: true });
+      try {
+        const rows = db.prepare('SELECT conversation_id, workspace_uris, status, parent_conversation_id, agent_name FROM conversation_summaries').all();
+        for (const r of rows) {
+          let uris = [];
+          try { uris = JSON.parse(r.workspace_uris || '[]'); } catch { /* invalide */ }
+          map.set(r.conversation_id, {
+            paths: Array.isArray(uris) ? uris.map(uriPath).filter(Boolean) : [],
+            status: r.status || '',
+            parent: r.parent_conversation_id || null,
+            nickname: r.agent_name || '',
+          });
+        }
+        ok = true;
+      } finally { db.close(); }
+    } catch { /* repli sans node:sqlite */ }
+  }
+  if (!ok) {
+    // Repli sans node:sqlite : repère les couples UUID + tableau JSON ["file:///..."] dans la base et son journal WAL.
+    const re = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})[\s\S]{0,600}?(\["file:\/\/\/[^"\]]+"(?:,"file:\/\/\/[^"\]]+")*\])/g;
+    for (const src of [f, wal]) {
+      let raw;
+      try { raw = fs.readFileSync(src).toString('latin1'); } catch { continue; }
       for (const m of raw.matchAll(re)) {
-        if (map.has(m[1])) continue;
         let uris = [];
         try { uris = JSON.parse(m[2]); } catch { continue; }
         map.set(m[1], { paths: uris.map(uriPath).filter(Boolean), status: '', parent: null, nickname: '' });
       }
-    } catch { /* illisible */ }
+    }
   }
   dbMemo = { k, map };
   return map;
