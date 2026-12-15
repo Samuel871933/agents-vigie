@@ -622,7 +622,7 @@ function renderLive(d, agents) {
   // rate_limits de la status line : { five_hour: { used_percentage, resets_at (s) }, seven_day: … } ; autres fenêtres affichées telles quelles.
   // Quotas propres à chaque fournisseur : ceux de l'agent sélectionné (ou du lead). Codex les joint à ses rollouts ; ils valent pour
   // tout le compte, donc le relevé le plus récent parmi les agents Codex sert pour chacun d'eux.
-  const kind = sel?.kind || 'claude', KL = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini' }[kind] || kind;
+  const kind = sel?.kind || 'claude', KL = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' }[kind] || kind;
   const L = kind === 'claude' ? d.limits || {} : agents.filter((a) => a.kind === kind && a.limits).reduce((a, b) => (b.limits.at > (a?.at || 0) ? b.limits : a), null) || {};
   $('lim-h').textContent = `Limites du plan ${KL} (abonnement)`;
   const LN = { five_hour: 'Session (5 h)', seven_day: 'Semaine (7 j)', seven_day_opus: 'Semaine Opus', seven_day_sonnet: 'Semaine Sonnet' };

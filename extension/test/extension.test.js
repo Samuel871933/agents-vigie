@@ -151,7 +151,10 @@ test('navigateur : 127.0.0.1 seulement, jeton et Host exigés, page live + flux 
   assert.deepEqual((await (await act({ test: { prompt: 'x' }, raw: 'perso', chat: 'codex' })).json()).map((x) => Object.keys(x)), [['tested']]); // clé passagère ignorée
   // Réponse à un agent depuis le navigateur (liste blanche 'reply')
   assert.equal((await act({ reply: { to: 'claude-a', text: 'oui' } })).status, 200);
-  assert.deepEqual(require('../src/mailbox').read(home, 'claude-a', cwd).map((m) => [m.from, m.text]), [['humain', 'oui']]);
+  // Écriture asynchrone (par le serveur en place, ou directe s'il est injoignable) : on attend qu'elle arrive.
+  let got = [];
+  for (let i = 0; i < 50 && !got.length; i++) { got = require('../src/mailbox').read(home, 'claude-a', cwd); if (!got.length) await new Promise((r) => setTimeout(r, 100)); }
+  assert.deepEqual(got.map((m) => [m.from, m.text]), [['humain', 'oui']]);
   ctx.subscriptions.forEach((x) => x.dispose?.());
 });
 

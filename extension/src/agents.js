@@ -4,7 +4,6 @@
 const path = require('path');
 const { parseSession, findSessions } = require('./transcript');
 const { parseCodex, findCodexSessions, lastWrite } = require('./codex');
-const { parseGemini, findGeminiSessions } = require('./gemini');
 const { parseAntigravity, findAntigravitySessions, lastWrite: lastWriteAgy } = require('./antigravity');
 
 // mtime (facultatif) : dernière écriture d'une session quand le mtime du fichier ment (fichier gardé ouvert).
@@ -17,10 +16,6 @@ module.exports = [
   { kind: 'codex', label: 'Codex', parse: parseCodex, find: findCodexSessions, mtime: lastWrite, watch: '.codex/sessions',
     cli: 'codex', chat: { ext: 'openai.chatgpt', command: 'chatgpt.openSidebar' }, rules: '.codex/AGENTS.md',
     mcp: { file: '.codex/config.toml', create: true, toml: (url, tk) => `[mcp_servers.vigie]\nurl = "${url}"\nhttp_headers = { "Authorization" = "Bearer ${tk}" }\n# codex exec annule les appels MCP qui demandent une validation : les outils de messagerie sont pré-autorisés.\ndefault_tools_approval_mode = "approve"\n` } },
-  { kind: 'gemini', label: 'Gemini', parse: parseGemini, find: findGeminiSessions, watch: '.gemini/tmp',
-    cli: 'gemini', chat: { ext: 'google.geminicodeassist', command: 'cloudcode.gemini.chatView.focus' }, rules: '.gemini/GEMINI.md',
-    // Gemini CLI et Code Assist lisent ~/.gemini/settings.json ; httpUrl = transport HTTP streamable.
-    mcp: { file: '.gemini/settings.json', create: true, json: (url, tk) => ({ httpUrl: url, headers: { Authorization: `Bearer ${tk}` } }) } },
   { kind: 'antigravity', label: 'Antigravity', parse: parseAntigravity, find: findAntigravitySessions, mtime: lastWriteAgy, watch: ['.gemini/antigravity/brain', '.gemini/antigravity-cli/brain'], // appli puis CLI agy
     cli: 'agy', rules: '.gemini/GEMINI.md',
     // Antigravity lit ~/.gemini/config/mcp_config.json ; url = transport HTTP streamable.

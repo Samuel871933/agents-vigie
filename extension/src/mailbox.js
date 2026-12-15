@@ -139,13 +139,13 @@ function who(home, project) {
   return Object.entries(seen).map(([n, t]) => ({ nom: n, derniere_activite: t, en_ecoute: listening(home, n, project) }));
 }
 
-// Consignes MCP (champ `instructions` d'initialize) : lues par chaque agent branché, Claude Code, Codex, Gemini.
-const INSTRUCTIONS = `Vigie relie plusieurs agents IA (Claude Code, Codex, Gemini, Antigravity) sur le même projet. Un agent qui a fini son tour ne voit plus rien : seul l'utilisateur ou un agent actif peut le relancer.
+// Consignes MCP (champ `instructions` d'initialize) : lues par chaque agent branché, Claude Code, Codex, Antigravity.
+const INSTRUCTIONS = `Vigie relie plusieurs agents IA (Claude Code, Codex, Antigravity) sur le même projet. Un agent qui a fini son tour ne voit plus rien : seul l'utilisateur ou un agent actif peut le relancer.
 1. L'agent que l'utilisateur a sollicité dirige : il fait travailler les autres lui-même, l'utilisateur ne doit jamais avoir à relancer chacun.
 2. Pour savoir qui écoute, appelle « qui » avec ton projet : « en_ecoute » vrai = l'agent attend un message, « envoyer » lui suffit. La réponse d'« envoyer » dit aussi si le destinataire l'a reçu.
 3. Un agent inactif ne lira pas ton message : lance-le toi-même en ligne de commande, dans le dossier du projet, avec la tâche complète dans le prompt.
    Donne-lui ton propre niveau d'effort (<effort> : low, medium, high…), sauf si l'utilisateur en a demandé un autre : sans option, chaque CLI prend son défaut (agy part en High).
-   Codex : codex exec --skip-git-repo-check -s workspace-write -c model_reasoning_effort=<effort> "<tâche>" (codex exec --skip-git-repo-check -s workspace-write -c model_reasoning_effort=<effort> resume --last "<tâche>" pour reprendre sa dernière session). Claude Code : claude --effort <effort> --permission-mode acceptEdits --allowedTools mcp__vigie -p "<tâche>". Antigravity : agy --effort <effort> --mode auto -p "<tâche>" (agy --effort <effort> --mode auto -c -p "<tâche>" pour reprendre sa dernière conversation ; agy est dans ~/.gemini/bin s'il n'est pas dans le PATH ; en -p, --mode accept-edits crée des fichiers mais ne peut pas en modifier un existant). Gemini : gemini --approval-mode auto_edit -p "<tâche>". Ces options lui permettent de modifier les fichiers du projet (sans elles, il ne peut que lire).
+   Codex : codex exec --skip-git-repo-check -s workspace-write -c model_reasoning_effort=<effort> "<tâche>" (codex exec --skip-git-repo-check -s workspace-write -c model_reasoning_effort=<effort> resume --last "<tâche>" pour reprendre sa dernière session). Claude Code : claude --effort <effort> --permission-mode acceptEdits --allowedTools mcp__vigie -p "<tâche>". Antigravity : agy --effort <effort> --mode auto -p "<tâche>" (agy --effort <effort> --mode auto -c -p "<tâche>" pour reprendre sa dernière conversation ; agy est dans ~/.gemini/bin s'il n'est pas dans le PATH ; en -p, --mode accept-edits crée des fichiers mais ne peut pas en modifier un existant). Ces options lui permettent de modifier les fichiers du projet (sans elles, il ne peut que lire).
    Sa réponse revient directement dans ta commande : lis-la, puis lance la suite. En arrière-plan, ferme son entrée (< /dev/null, ou < NUL sous cmd) : sinon codex exec attend stdin et ne fait rien.
 4. Après « envoyer » à un agent qui a accepté une tâche, rappelle « attendre » en boucle jusqu'à sa livraison, relis-la et renvoie la suite toi-même. Sans réponse après 10 appels, lance-le en ligne de commande (point 3) ou rends la main en le disant.
 5. Si tu reprends un travail ou viens d'être lancé par un autre agent, appelle « lire » avec historique: 20 pour connaître les décisions déjà prises. Avant de livrer, lance la vérification la plus courte qui prouve ton travail (test ciblé, build, lint) ; termine par un bilan : résultat, fichiers modifiés, vérifications faites (ou « non vérifié » et pourquoi), blocages.
@@ -156,7 +156,7 @@ const INSTRUCTIONS = `Vigie relie plusieurs agents IA (Claude Code, Codex, Gemin
 
 const str = (d) => ({ type: 'string', description: d });
 const TOOLS = [
-  { name: 'envoyer', description: 'Envoie un message à un autre agent (Claude Code, Codex, Gemini, Antigravity…) ou à « tous ». Si tu attends une réponse, appelle ensuite « attendre ». Choisis un nom stable pour toi, par exemple « claude-<projet> », « codex-<projet> », « gemini-<projet> » ou « antigravity-<projet> », et réutilise-le à chaque appel.',
+  { name: 'envoyer', description: 'Envoie un message à un autre agent (Claude Code, Codex, Antigravity…) ou à « tous ». Si tu attends une réponse, appelle ensuite « attendre ». Choisis un nom stable pour toi, par exemple « claude-<projet> », « codex-<projet> », « gemini-<projet> » ou « antigravity-<projet> », et réutilise-le à chaque appel.',
     inputSchema: { type: 'object', properties: { de: str('Ton nom stable'), a: str('Nom du destinataire, ou « tous » (tous les agents du même projet)'), message: str('Texte du message'), projet: str('Chemin absolu de ton dossier de travail (le projet)') }, required: ['de', 'a', 'message', 'projet'] } },
   { name: 'lire', description: 'Lit les nouveaux messages qui te sont adressés (ou à « tous »). Appelle-le au début d\'une tâche, et quand tu attends une réponse. Avec « historique », relit les derniers échanges du projet (les tiens compris) sans rien consommer.',
     inputSchema: { type: 'object', properties: { moi: str('Ton nom stable'), projet: str('Chemin absolu de ton dossier de travail (le projet)'), historique: { type: 'number', description: 'Facultatif : relire les N derniers échanges du projet (50 au plus)' } }, required: ['moi', 'projet'] } },
@@ -252,7 +252,7 @@ function serve(home, port = PORT) {
 // Requête JSON-RPC au serveur en place (autre fenêtre VS Code). Résout le « result », ou null sans réponse exploitable.
 function ask(home, port, m) {
   return new Promise((resolve) => {
-    const req = http.request({ host: '127.0.0.1', port, path: '/mcp', method: 'POST', timeout: 3000,
+    const req = http.request({ host: '127.0.0.1', port, path: '/mcp', method: 'POST', timeout: 3000, agent: false, // pas de keep-alive : rien ne retient le processus
       headers: { authorization: `Bearer ${token(home)}`, 'content-type': 'application/json' } }, (res) => {
       let s = ''; res.on('data', (c) => { s += c; });
       res.on('end', () => { try { resolve(JSON.parse(s).result ?? null); } catch { resolve(null); } });
@@ -271,7 +271,7 @@ const claim = (home, port = PORT, version = VERSION) => ask(home, port, { method
 // (tâches, messages) restent sérialisées dans un seul processus. Rejette avec le message d'erreur de l'outil.
 const remote = (home, tool, args, port = PORT) => ask(home, port, { method: 'tools/call', params: { name: tool, arguments: args } }).then((r) => {
   const text = r?.content?.[0]?.text;
-  if (typeof text !== 'string') throw new Error(`Vigie : le serveur de la boîte aux lettres (port ${port}) ne répond pas. Recharge les fenêtres VS Code.`);
+  if (typeof text !== 'string') throw Object.assign(new Error(`Vigie : le serveur de la boîte aux lettres (port ${port}) ne répond pas. Recharge les fenêtres VS Code.`), { unreachable: true });
   if (r.isError) throw new Error(text);
   return text;
 });
@@ -298,12 +298,18 @@ function edit(home, m, fn) {
 
 // Bloc entre marqueurs dans un fichier texte : remplacé s'il existe, ajouté à la fin sinon.
 const upsert = (s, re, block) => (re.test(s) ? s.replace(re, (x) => (x.startsWith('\n') ? '\n' : '') + block) : s + (s && !s.endsWith('\n') ? '\n' : '') + (s ? '\n' : '') + block);
-// Consignes dans le fichier d'instructions des agents qui ignorent le champ `instructions` du MCP (Codex, Gemini).
+// Consignes dans le fichier d'instructions des agents qui ignorent le champ `instructions` du MCP (Codex, Antigravity).
 const RULES = /\n?<!-- >>> vigie -->\n[\s\S]*?<!-- <<< vigie -->\n?/;
 const rulesFile = (f) => ({ file: f, create: true, toml: true }); // toml : édité comme texte brut
 
+// Entrée MCP écrite par les versions ≤ 0.1.28 pour Gemini CLI (retiré : seul Antigravity est suivi) ; seule une entrée qui pointe vers Vigie part.
+const LEGACY = ['.gemini/settings.json'];
+const dropVigie = (c) => { if (!JSON.stringify(c.mcpServers?.vigie || '').includes(URL_MCP)) return false;
+  delete c.mcpServers.vigie; if (!Object.keys(c.mcpServers).length) delete c.mcpServers; return true; };
+
 function install(home) {
   const tk = token(home), done = [];
+  for (const file of LEGACY) if (edit(home, { file }, dropVigie)) done.push('ancienne entrée retirée de ~/' + file);
   for (const { mcp: m, rules, allow } of require('./agents')) {
     if (allow && edit(home, { file: allow.file, create: true }, (c) => { const p = c.permissions && typeof c.permissions === 'object' ? c.permissions : (c.permissions = {});
       if (!Array.isArray(p.allow)) p.allow = []; if (p.allow.includes(allow.rule)) return false; p.allow.push(allow.rule); return true; })) done.push('~/' + allow.file);
@@ -321,6 +327,7 @@ function install(home) {
 
 function remove(home) {
   const done = [];
+  for (const file of LEGACY) if (edit(home, { file }, dropVigie)) done.push('serveur MCP retiré de ~/' + file);
   for (const { mcp: m, rules, allow } of require('./agents')) {
     if (allow && edit(home, { file: allow.file }, (c) => { const l = c.permissions?.allow; if (!Array.isArray(l) || !l.includes(allow.rule)) return false;
       c.permissions.allow = l.filter((r) => r !== allow.rule); if (!c.permissions.allow.length) delete c.permissions.allow; if (!Object.keys(c.permissions).length) delete c.permissions; return true; })) done.push('règle Vigie retirée de ~/' + allow.file);
@@ -328,9 +335,7 @@ function remove(home) {
     if (!m) continue;
     // Seul un serveur « vigie » qui pointe vers Vigie est retiré (pas un homonyme de l'utilisateur).
     const ok = m.toml ? edit(home, m, (s) => s.replace(BLOCK, ''))
-      : edit(home, m, (c) => {
-        if (!JSON.stringify(c.mcpServers?.vigie || '').includes(URL_MCP)) return false;
-        delete c.mcpServers.vigie; if (!Object.keys(c.mcpServers).length) delete c.mcpServers; return true; });
+      : edit(home, m, dropVigie);
     if (ok) done.push('serveur MCP retiré de ~/' + m.file);
   }
   return done;

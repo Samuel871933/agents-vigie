@@ -64,7 +64,7 @@ function wake(a, id, p) {
   const cmd = k === 'codex' ? `codex exec --skip-git-repo-check -s workspace-write -c model_reasoning_effort=<effort> "${task}"`
     : k === 'claude' ? `claude --effort <effort> --permission-mode acceptEdits --allowedTools mcp__vigie -p "${task}"`
       : k === 'antigravity' || k === 'agy' ? `agy --effort <effort> --mode auto -p "${task}"`
-        : k === 'gemini' ? `gemini --approval-mode auto_edit -p "${task}"` : '';
+        : '';
   return cmd ? ` S'il ne travaille pas en ce moment, lance-le dans le dossier du projet : ${cmd}` : ` S'il ne travaille pas en ce moment, lance-le en ligne de commande avec la tâche #${id} dans le prompt.`;
 }
 

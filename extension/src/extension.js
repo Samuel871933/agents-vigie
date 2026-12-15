@@ -77,10 +77,13 @@ function activate(ctx) {
   let session = null, skills = [], routing = null, hooked = false, mailUp = false, mailServer = null, mailWatcher = null, limits = null, terminal = null, watcher, waitDir, timer;
   // Écriture de l'humain (tâche, message) : par le serveur s'il est dans une autre fenêtre, seul processus qui écrit
   // taches.json et qui réveille les agents en « attendre ».
-  const tool = (name, args) => (mailServer?.listening ? Promise.resolve().then(() => mailbox.call(home, name, args)) : mailbox.remote(home, name, args));
-  const cliTerms = {}, dirWatchers = {}; // terminaux codex/gemini, dossiers de sessions Codex/Gemini surveillés
+  // Port tenu par une Vigie trop ancienne ou un autre programme : écriture directe, comme avant la 0.1.28.
+  const direct = (name, args) => Promise.resolve().then(() => mailbox.call(home, name, args));
+  const tool = (name, args) => (mailServer?.listening ? direct(name, args)
+    : mailbox.remote(home, name, args).catch((e) => { if (e.unreachable) return direct(name, args); throw e; }));
+  const cliTerms = {}, dirWatchers = {}; // terminaux codex/agy, dossiers de sessions Codex/Antigravity surveillés
 
-  // CLI (codex, gemini) : PATH de VS Code + dossiers d'installation courants (VS Code lancé depuis le menu n'a pas le PATH du shell).
+  // CLI (codex, agy) : PATH de VS Code + dossiers d'installation courants (VS Code lancé depuis le menu n'a pas le PATH du shell).
   const hasCli = (cmd) => { const h = os.homedir(); let nvm = [];
     try { nvm = fs.readdirSync(path.join(h, '.nvm', 'versions', 'node')).map((v) => path.join(h, '.nvm', 'versions', 'node', v, 'bin')); } catch { /* pas de nvm */ }
     return [...(process.env.PATH || '').split(path.delimiter), ...['.local/bin', '.npm-global/bin', '.bun/bin', '.volta/bin'].map((d) => path.join(h, d)), '/usr/local/bin', '/opt/homebrew/bin', ...nvm]
@@ -148,7 +151,7 @@ function activate(ctx) {
     }
   }
 
-  // Codex, Gemini : dossiers globaux (pas par projet), surveillés s'ils existent ; réessayé à chaque refresh sinon.
+  // Codex, Antigravity : dossiers globaux (pas par projet), surveillés s'ils existent ; réessayé à chaque refresh sinon.
   function ensureDirWatch(dir) {
     if (disposed || dirWatchers[dir]) return;
     try { const w = dirWatchers[dir] = fs.watch(dir, { recursive: true }, later); w.on('error', () => { w.close(); delete dirWatchers[dir]; }); } catch { /* pas installé */ }

@@ -35,7 +35,7 @@ test('remote : une autre fenêtre écrit par le serveur en place (tâche, messag
   assert.match(await mb.remote(h, 'tache_creer', { de: 'humain', projet: pr, titre: 'Relire' }, P), /#1/);
   await assert.rejects(mb.remote(h, 'tache_creer', { de: 'humain', projet: pr, titre: '' }, P), /titre/);
   a.close();
-  await assert.rejects(mb.remote(h, 'qui', {}, 47395), /ne répond pas/); // personne sur le port
+  await assert.rejects(mb.remote(h, 'qui', {}, 47395), (e) => e.unreachable && /ne répond pas/.test(e.message)); // personne sur le port
 });
 
 test('attendre : un deuxième agent au même nom dans le même projet est refusé, ailleurs non', async () => {
@@ -155,20 +155,18 @@ test('rotate : garde les 1000 derniers, un curseur ne fait pas relire ni sauter 
   assert.deepEqual(mb.read(home, 'b').map((m) => m.text), ['nouveau']);
 });
 
-test('install / remove : ~/.gemini/settings.json créé si Gemini est là, réglages gardés', () => {
-  const h = tmp();
+test('install : l\'ancienne entrée Gemini CLI de ~/.gemini/settings.json est retirée, réglages et homonyme gardés', () => {
+  const h = tmp(), f = path.join(h, '.gemini', 'settings.json');
   assert.deepEqual(mb.install(h), []); // ni ~/.gemini ni ~/.codex : rien créé
-  assert.ok(!fs.existsSync(path.join(h, '.gemini')));
   fs.mkdirSync(path.join(h, '.gemini'));
-  assert.deepEqual(mb.install(h), ['~/.gemini/GEMINI.md', '~/.gemini/settings.json']);
-  const f = path.join(h, '.gemini', 'settings.json');
-  assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')).mcpServers.vigie, { httpUrl: 'http://127.0.0.1:47321/mcp', headers: { Authorization: `Bearer ${mb.token(h)}` } });
-  fs.writeFileSync(f, JSON.stringify({ theme: 'x', mcpServers: { vigie: { command: 'autre' } } }));
-  mb.install(h);
-  assert.deepEqual(mb.remove(h), ['consignes retirées de ~/.gemini/GEMINI.md', 'serveur MCP retiré de ~/.gemini/settings.json']);
+  assert.deepEqual(mb.install(h), ['~/.gemini/GEMINI.md']); // consignes Antigravity ; plus de settings.json
+  assert.ok(!fs.existsSync(f));
+  fs.writeFileSync(f, JSON.stringify({ theme: 'x', mcpServers: { vigie: { httpUrl: 'http://127.0.0.1:47321/mcp' } } }));
+  assert.deepEqual(mb.install(h), ['ancienne entrée retirée de ~/.gemini/settings.json']);
   assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')), { theme: 'x' });
   fs.writeFileSync(f, JSON.stringify({ mcpServers: { vigie: { command: 'autre' } } }));
-  assert.deepEqual(mb.remove(h), []); // homonyme de l'utilisateur : gardé
+  assert.deepEqual(mb.install(h), []); // homonyme de l'utilisateur : gardé
+  assert.deepEqual(mb.remove(h), ['consignes retirées de ~/.gemini/GEMINI.md']);
 });
 
 test('projet : messages rangés par dossier, « tous » limité au projet', () => {
